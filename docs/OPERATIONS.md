@@ -13,7 +13,7 @@ docker compose up -d
 
 What `compose.yml` does:
 
-- **Image:** builds `wazuh-main-server:${VERSION:-5.3.0}` locally from the `Dockerfile` and runs it as the `wazuh-main-server` container.
+- **Image:** builds `wazuh-main-server:${VERSION:-5.4.0}` locally from the `Dockerfile` and runs it as the `wazuh-main-server` container.
 - **Environment:** reads `.env` and forces `ENVIRONMENT=production`, so the server refuses to start without `AUTH_SECRET_KEY` and write tools require `confirm=true` (see [Configuration](configuration.md#production-requirements)). The server also refuses to start without `WAZUH_HOST`, `WAZUH_USER` and `WAZUH_PASS`.
 - **Port:** publishes port 3000 on `${MCP_BIND:-127.0.0.1}:${MCP_PORT:-3000}`. The loopback default expects a TLS-terminating reverse proxy on the same host.
 - **Container hardening:** read-only root filesystem, all capabilities dropped, `no-new-privileges`, and a 64 MB tmpfs for `/tmp`.
@@ -43,7 +43,7 @@ python deploy.py cleanup    # docker compose down --volumes --remove-orphans
 
 ### Published image
 
-Release builds are pushed to `ghcr.io/alokemajumder/wazuh-mcp-server`, tagged `<version>` (for example `5.3.0`), `<major>.<minor>` and `v<version>`. Builds from `main` are also tagged `latest`. The image runs as UID 1000 and defaults to `ENVIRONMENT=production`.
+Release builds are pushed to `ghcr.io/alokemajumder/wazuh-mcp-server`, tagged `<version>` (for example `5.4.0`), `<major>.<minor>` and `v<version>`. Builds from `main` are also tagged `latest`. The image runs as UID 1000 and defaults to `ENVIRONMENT=production`.
 
 ### Kubernetes
 
@@ -63,7 +63,7 @@ To keep secrets out of files, remove the `secret.yaml` line from `kustomization.
 What the manifests do:
 
 - **Namespace:** `wazuh-mcp`, enforcing the `restricted` Pod Security Standard.
-- **Deployment:** one replica of `ghcr.io/alokemajumder/wazuh-mcp-server:5.3.0` with the `Recreate` strategy, because state is held in the process (see [Running more than one instance](#running-more-than-one-instance)). It runs as UID 1000 with a read-only root filesystem, all capabilities dropped and no service account token; `/tmp` is a 64 MB in-memory `emptyDir`.
+- **Deployment:** one replica of `ghcr.io/alokemajumder/wazuh-mcp-server:5.4.0` with the `Recreate` strategy, because state is held in the process (see [Running more than one instance](#running-more-than-one-instance)). It runs as UID 1000 with a read-only root filesystem, all capabilities dropped and no service account token; `/tmp` is a 64 MB in-memory `emptyDir`.
 - **Probes:** startup and liveness on `/health`, readiness on `/ready`. While the Manager is unreachable the pod stays `Running` but `0/1` ready, so it leaves the Service without being restarted.
 - **Configuration:** the ConfigMap and the Secret (`WAZUH_PASS`, `AUTH_SECRET_KEY`, `MCP_API_KEY`) are read with `envFrom`. Changing either needs `kubectl -n wazuh-mcp rollout restart deployment/wazuh-mcp-server`. The placeholders in `secret.yaml` are rejected at startup.
 - **Limits:** 1 CPU and 640 MiB of memory, above the default `MAX_MEMORY_MB` of 512.
@@ -258,7 +258,7 @@ tar -czf wazuh-mcp-config-$(date +%Y%m%d).tar.gz .env config/
 CI scans each image with Trivy before publishing it and blocks the push on fixable HIGH or CRITICAL findings. To scan a local build:
 
 ```bash
-trivy image wazuh-main-server:${VERSION:-5.3.0}
+trivy image wazuh-main-server:${VERSION:-5.4.0}
 ```
 
 ## Endpoint reference

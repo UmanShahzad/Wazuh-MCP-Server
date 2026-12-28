@@ -1,6 +1,6 @@
 # Upgrading
 
-## Upgrading to the next release (unreleased, on `main`)
+## Upgrading to 5.4.0
 
 No configuration changes are required: a 5.3.0 configuration starts unchanged.
 
