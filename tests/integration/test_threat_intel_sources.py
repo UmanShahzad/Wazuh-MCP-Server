@@ -1,5 +1,5 @@
 """
-lookup_threat_intel: abuse.ch ThreatFox and URLhaus, the CrowdSec CTI API, and the operator's MISP.
+lookup_threat_intel: abuse.ch ThreatFox and URLhaus, the CrowdSec CTI API, InternetData, and the operator's MISP.
 
 The request each provider receives is pinned to its published API, and so is the reading of each
 answer. A listing on its own is not a verdict: age, confidence and what was actually matched decide.
@@ -17,15 +17,17 @@ import pytest  # noqa: E402
 from wazuh_mcp_server import threat_intel as ti  # noqa: E402
 from wazuh_mcp_server.config import ConfigurationError  # noqa: E402
 
-TF_HOST, UH_HOST, CS_HOST, MISP_HOST = (
+TF_HOST, UH_HOST, CS_HOST, ID_HOST, MISP_HOST = (
     "threatfox-api.abuse.ch",
     "urlhaus-api.abuse.ch",
     "cti.api.crowdsec.net",
+    "api.internetdata.io",
     "misp.corp.example",
 )
 KEYS = {
     "ABUSECH_AUTH_KEY": "abusech-key",
     "CROWDSEC_CTI_API_KEY": "crowdsec-key",
+    "INTERNETDATA_API_KEY": "internetdata-key",
     "MISP_API_KEY": "misp-key",
     "MISP_URL": f"https://{MISP_HOST}/",
 }
@@ -315,6 +317,107 @@ class TestCrowdSec:
         body = {"reputation": "malicious", "behaviors": "x", "classifications": [], "history": None, "location": "FR"}
         result, _, _ = await _ask(monkeypatch, "crowdsec", (200, body), "ip", "45.155.205.9", CS_HOST)
         assert result["verdict"] == "malicious" and result["behaviors"] == [] and result["country"] is None
+
+
+# ---------------------------------------------------------------------- InternetData
+
+INTERNETDATA = {  # without a key, or with a free one
+    "ip": "198.51.100.20",
+    "is_bogon": False,
+    "is_tor": True,
+    "is_relay": False,
+    "is_anycast": False,
+    "location": {"continent": "EU", "country": "DE", "country_name": "Germany", "timezone": "Europe/Berlin"},
+    "tor": {"provider": "", "provider_name": "", "confidence": "high", "last_seen": "2026-12-29"},
+    "relay": {},
+    "asn": {"asn": 64500, "name": "Example Networks", "prefix": "198.51.100.0/24", "country": "DE"},
+    "hostname": "exit.example.net",
+}
+INTERNETDATA_PAID = {
+    **INTERNETDATA,
+    "is_tor": False,
+    "is_vpn": True,
+    "is_hosting": True,
+    "is_resproxy": False,
+    "vpn": {"provider": "mullvad", "provider_name": "Mullvad", "confidence": "high", "last_seen": "2026-12-29"},
+    "hosting": {"provider": "example", "provider_name": "Example Hosting", "confidence": "high"},
+    "location": {"country": "DE", "region": "Berlin", "city": "Berlin"},
+    "company": {"name": "Example GmbH"},
+    "abuse": {"email": "abuse@example.net"},
+}
+INTERNETDATA_EMPTY = {
+    "ip": "198.51.100.20",
+    "is_tor": False,
+    "is_relay": False,
+    "is_anycast": False,
+    "location": {"country": "", "country_name": ""},
+    "tor": {},
+    "asn": {"asn": 0, "name": "", "prefix": ""},
+    "hostname": "",
+}
+
+
+class TestInternetData:
+    @pytest.mark.asyncio
+    async def test_context_without_a_verdict(self, monkeypatch):
+        result, recorder, data = await _ask(
+            monkeypatch, "internetdata", (200, INTERNETDATA), "ip", "45.155.205.9", ID_HOST
+        )
+        request = recorder.requests[0]
+        assert request.method == "GET" and request.url.path == "/45.155.205.9" and request.url.scheme == "https"
+        assert request.headers["x-api-key"] == "internetdata-key"
+        assert result["status"] == "found" and "verdict" not in result and data["verdict"] == "inconclusive"
+        assert result["detail"] == "Tor; context only, no verdict"
+        assert (result["asn"], result["as_name"], result["country"]) == (64500, "Example Networks", "DE")
+        assert result["hostname"] == "exit.example.net" and "city" not in result and result["services"] == {}
+
+    @pytest.mark.asyncio
+    async def test_a_flag_the_answer_leaves_out_is_not_reported_as_false(self, monkeypatch):
+        result, _, _ = await _ask(monkeypatch, "internetdata", (200, INTERNETDATA), "ip", "45.155.205.9", ID_HOST)
+        assert result["flags"] == {"tor": True, "relay": False, "anycast": False}
+
+    @pytest.mark.asyncio
+    async def test_a_paid_plans_answer(self, monkeypatch):
+        result, _, _ = await _ask(monkeypatch, "internetdata", (200, INTERNETDATA_PAID), "ip", "45.155.205.9", ID_HOST)
+        assert result["detail"] == "VPN, hosting; context only, no verdict"
+        assert result["flags"]["vpn"] is True and result["flags"]["resproxy"] is False
+        assert result["services"] == {"vpn": "Mullvad", "hosting": "Example Hosting"}
+        assert (result["city"], result["company"], result["abuse_contact"]) == (
+            "Berlin",
+            "Example GmbH",
+            "abuse@example.net",
+        )
+
+    @pytest.mark.asyncio
+    async def test_the_key_is_optional(self, monkeypatch):
+        recorder = Recorder({ID_HOST: (200, INTERNETDATA)}).install(monkeypatch)
+        env = {"WAZUH_THREAT_INTEL": "true", "WAZUH_THREAT_INTEL_PROVIDERS": "internetdata"}
+        data = (await ti.ThreatIntel.from_env(env).lookup("ip", "2001:4860:4860::8888"))["data"]
+        assert data["providers"]["internetdata"]["status"] == "found"
+        assert "x-api-key" not in recorder.requests[0].headers
+        assert recorder.requests[0].url.raw_path == b"/2001%3A4860%3A4860%3A%3A8888"
+
+    @pytest.mark.parametrize(
+        "answer,status",
+        [
+            ((200, INTERNETDATA_EMPTY), "not_found"),
+            ((401, {}), "error"),
+            ((429, {}), "rate_limited"),
+            ((500, {}), "error"),
+        ]
+        + [((200, {"asn": "x", "location": [], "is_tor": "yes", "hostname": 5}), "not_found"), ((200, []), "error")],
+    )
+    @pytest.mark.asyncio
+    async def test_other_answers(self, monkeypatch, answer, status):
+        result, _, _ = await _ask(monkeypatch, "internetdata", answer, "ip", "45.155.205.9", ID_HOST)
+        assert result["status"] == status and "verdict" not in result
+
+    @pytest.mark.asyncio
+    async def test_addresses_only(self, monkeypatch):
+        result, recorder, _ = await _ask(
+            monkeypatch, "internetdata", (200, INTERNETDATA), "domain", "evil.example", ID_HOST
+        )
+        assert result["status"] == "not_supported" and recorder.requests == []
 
 
 # ---------------------------------------------------------------------- MISP
