@@ -277,7 +277,7 @@ with httpx.Client(base_url=BASE) as client:
 
 Do not send an `Origin` header from scripts unless it is listed in `ALLOWED_ORIGINS`; a local test with `Origin: http://localhost` returned `403 {"detail":"Origin not allowed: http://localhost"}`.
 
-Read-only tokens see 61 tools; tokens with `wazuh:write` see all 75 (plus `lookup_threat_intel` when `WAZUH_THREAT_INTEL=true`, `save_sigma_rule` when `WAZUH_SIGMA_STAGING_DIR` is set, `export_wazuh_alerts` when `WAZUH_EXPORT_DIR` is set, and `list_wazuh_clusters` in [multi-cluster](MULTI_CLUSTER.md) mode).
+Read-only tokens see 62 tools; tokens with `wazuh:write` see all 76 (plus `lookup_threat_intel` when `WAZUH_THREAT_INTEL=true`, `save_sigma_rule` when `WAZUH_SIGMA_STAGING_DIR` is set, `export_wazuh_alerts` when `WAZUH_EXPORT_DIR` is set, and `list_wazuh_clusters` in [multi-cluster](MULTI_CLUSTER.md) mode).
 
 ---
 

@@ -91,6 +91,8 @@ from wazuh_mcp_server.security import (
     validate_username,
     validate_vulnerability_group_by,
 )
+from wazuh_mcp_server.service_inventory import GROUPS as SERVICE_GROUPS
+from wazuh_mcp_server.service_inventory import search_services
 from wazuh_mcp_server.session_store import (
     RedisSessionStore,
     SessionStore,
@@ -2261,6 +2263,7 @@ READ_SCOPE_TOOLS = frozenset(
         "get_agent_packages",
         "search_installed_software",
         "search_process_inventory",
+        "search_service_inventory",
         "get_agent_configuration",
         "get_wazuh_vulnerabilities",
         "get_wazuh_critical_vulnerabilities",
@@ -2746,15 +2749,31 @@ async def handle_tools_list(params: Dict[str, Any], session: MCPSession) -> Dict
             "name": "get_agent_services",
             "description": (
                 "Get the service inventory of one Wazuh agent: Windows services, systemd units or launchd jobs "
-                "with their state, start type and executable, optionally filtered by name or state. Paged like "
+                "with their state, start type and executable, optionally filtered by identifier, name or state. Paged like "
                 "get_agent_processes. Needs Wazuh 4.14 or later"
             ),
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "agent_id": {"type": "string", "description": "ID of the agent"},
-                    "name": {"type": "string", "description": "Exact service name, e.g. 'W3SVC' or 'ssh.service'"},
-                    "name_contains": {"type": "string", "description": "Part of the service name"},
+                    "service_id": {
+                        "type": "string",
+                        "description": (
+                            "Exact service identifier, e.g. 'W3SVC' or 'ssh.service'. Use this for Windows services: "
+                            "it is the same on every installation"
+                        ),
+                    },
+                    "name": {
+                        "type": "string",
+                        "description": (
+                            "Exact service name. On Windows this is the display name ('World Wide Web Publishing "
+                            "Service'), which is translated on localized systems; prefer service_id there"
+                        ),
+                    },
+                    "name_contains": {
+                        "type": "string",
+                        "description": "Part of the service name (display name on Windows)",
+                    },
                     "state": {"type": "string", "description": "State as recorded, e.g. 'RUNNING' or 'active'"},
                     "limit": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 100},
                     "offset": {
@@ -2766,7 +2785,7 @@ async def handle_tools_list(params: Dict[str, Any], session: MCPSession) -> Dict
                     "select": {
                         "type": "array",
                         "items": {"type": "string"},
-                        "description": "Return only these fields, e.g. ['service.name', 'service.state', 'service.start_type']",
+                        "description": "Return only these fields, e.g. ['service.id', 'service.name', 'service.state']",
                     },
                 },
                 "required": ["agent_id"],
@@ -2920,6 +2939,68 @@ async def handle_tools_list(params: Dict[str, Any], session: MCPSession) -> Dict
                         "enum": ["process", "agent"],
                         "description": "Return counts for the whole fleet instead of records: per process name "
                         "(with the agents running it) or per agent",
+                    },
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 500, "default": 100},
+                    "offset": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "default": 0,
+                        "description": "Skip this many records or groups (offset + limit at most 10000)",
+                    },
+                    "coverage": {
+                        "type": "boolean",
+                        "default": True,
+                        "description": "Also report agents in scope without an inventory (one Manager agent listing)",
+                    },
+                },
+                "required": [],
+            },
+        },
+        {
+            "name": "search_service_inventory",
+            "description": (
+                "Search the service inventory of every agent in one call: which hosts have a service (Windows "
+                "service, systemd unit or launchd job) installed, whatever its state, e.g. every host with IIS "
+                "(service_id 'W3SVC') or with a stopped sshd. Returns one record per service with agent, state, "
+                "start type and executable, or counts grouped by service or agent, plus how many agents in scope "
+                "have no service inventory (for those, not found does not mean not installed). It is the periodic "
+                "syscollector inventory, not a live view. Needs the service inventory index (Wazuh 4.14 or later) "
+                "and WAZUH_INDEXER_HOST. For all services of one agent use get_agent_services"
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "service_id": {
+                        "type": "string",
+                        "description": "Exact service identifier, any case, e.g. 'W3SVC' or 'ssh.service'. On "
+                        "Windows this is the service's own name, the same on every installation",
+                    },
+                    "name_contains": {
+                        "type": "string",
+                        "description": "Part of the identifier or of the display name, any case. Display names "
+                        "are translated on localized Windows systems",
+                    },
+                    "state": {
+                        "type": "string",
+                        "description": "State as recorded, any case, e.g. 'RUNNING', 'STOPPED' (Windows), "
+                        "'active', 'inactive' (systemd)",
+                    },
+                    "start_type": {
+                        "type": "string",
+                        "description": "Start type as recorded, any case, e.g. 'AUTO_START', 'DEMAND_START', "
+                        "'DISABLED' (Windows)",
+                    },
+                    "os_platform": {
+                        "type": "string",
+                        "description": "Only agents on this OS: a platform as Wazuh reports it (windows, ubuntu, "
+                        "centos, darwin) or an OS type (linux, macos)",
+                    },
+                    "agent_id": {"type": "string", "description": "Only this agent (default: all agents)"},
+                    "group_by": {
+                        "type": "string",
+                        "enum": ["service", "agent"],
+                        "description": "Return counts for the whole fleet instead of records: per service "
+                        "identifier (with its states and the agents that have it) or per agent",
                     },
                     "limit": {"type": "integer", "minimum": 1, "maximum": 500, "default": 100},
                     "offset": {
@@ -4471,6 +4552,7 @@ async def handle_tools_call(params: Dict[str, Any], session: MCPSession) -> Dict
                 _inventory_text(arguments, "name_contains", _CONTAINS_TEXT),
                 _inventory_text(arguments, "state", _CONTAINS_TEXT),
                 _inventory_select(arguments),
+                _inventory_text(arguments, "service_id", _CONTAINS_TEXT),
             )
             _success = True
             return _tool_result(f"Agent Services:\n{json.dumps(result, indent=2, default=str)}")
@@ -4575,6 +4657,43 @@ async def handle_tools_call(params: Dict[str, Any], session: MCPSession) -> Dict
             )
             _success = True
             return _tool_result(f"Process Inventory:\n{json.dumps(result, indent=2, default=str)}")
+
+        elif tool_name == "search_service_inventory":
+            filters = {
+                name: validate_package_name(arguments.get(name), param_name=name)
+                for name in ("service_id", "name_contains", "state", "start_type")
+            }
+            os_platform = arguments.get("os_platform") or None
+            if os_platform is not None and not (
+                isinstance(os_platform, str) and _re.fullmatch(r"[A-Za-z0-9_.-]{1,32}", os_platform)
+            ):
+                raise ToolValidationError(
+                    "os_platform", "invalid os_platform", "Provide e.g. 'windows', 'ubuntu' or 'linux'"
+                )
+            group_by = arguments.get("group_by") or None
+            if group_by is not None and group_by not in SERVICE_GROUPS:
+                raise ToolValidationError("group_by", f"invalid value '{group_by}'", "Use service or agent")
+            limit = validate_limit(arguments.get("limit"), max_val=500)
+            offset = validate_limit(
+                arguments.get("offset"), min_val=0, max_val=SOFTWARE_MAX_WINDOW - limit, default=0, param_name="offset"
+            )
+            if getattr(wazuh_client, "_indexer_client", None) is None:
+                raise IndexerNotConfiguredError(
+                    "search_service_inventory reads the service inventory from the Wazuh Indexer. Set "
+                    "WAZUH_INDEXER_HOST, WAZUH_INDEXER_USER and WAZUH_INDEXER_PASS."
+                )
+            result = await search_services(
+                wazuh_client,
+                os_platform=os_platform,
+                agent_id=validate_agent_id(arguments.get("agent_id")),
+                group_by=group_by,
+                limit=limit,
+                offset=offset,
+                coverage=validate_boolean(arguments.get("coverage"), default=True, param_name="coverage"),
+                **filters,
+            )
+            _success = True
+            return _tool_result(f"Service Inventory:\n{json.dumps(result, indent=2, default=str)}")
 
         elif tool_name == "get_agent_configuration":
             agent_id = validate_agent_id(arguments.get("agent_id"), required=True)

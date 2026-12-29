@@ -70,11 +70,38 @@ def _fields(v5: bool) -> Dict[str, str]:
     return {"id": f"{agent}.id", "name": f"{agent}.name", "ip": f"{agent}.host.ip", "os": f"{agent}.host.os"}
 
 
+def _os_type(platform: str) -> str:
+    """The OS type of a platform, for records that carry only the platform."""
+    return _OS_TYPES.get(platform) or ("unix" if platform in _UNIX_PLATFORMS else "linux")
+
+
+def _typed_by_platform(os_field: str, os_type: str) -> List[Dict[str, Any]]:
+    """Clauses for records of an OS type that have no type field, by their platform.
+
+    The 4.x system inventory leaves host.os.type empty and has only the distribution
+    (debian, ubuntu, darwin), so asking for linux has to mean every platform of that type.
+    """
+    platform = f"{os_field}.platform"
+    if os_type == "macos":
+        return [_equals(platform, "darwin")]
+    if os_type == "unix":
+        return [_equals(platform, name) for name in sorted(_UNIX_PLATFORMS)]
+    if os_type == "linux":
+        others = [_equals(platform, name) for name in sorted({*_OS_TYPES, *_UNIX_PLATFORMS})]
+        untyped = [{"exists": {"field": f"{os_field}.type"}}, *others]
+        return [{"bool": {"filter": [{"exists": {"field": platform}}], "must_not": untyped}}]
+    return []
+
+
 def _platform_clause(os_field: str, platform: str) -> Dict[str, Any]:
-    """Matches the platform (windows, ubuntu, darwin) or the OS type (windows, linux, macos)."""
+    """Matches the platform (windows, ubuntu, darwin) or the OS type (windows, linux, macos, unix)."""
     return {
         "bool": {
-            "should": [_equals(f"{os_field}.platform", platform), _equals(f"{os_field}.type", platform)],
+            "should": [
+                _equals(f"{os_field}.platform", platform),
+                _equals(f"{os_field}.type", platform),
+                *_typed_by_platform(os_field, platform.lower()),
+            ],
             "minimum_should_match": 1,
         }
     }
@@ -232,8 +259,7 @@ def _on_platform(agent: Dict[str, Any], wanted: str) -> bool:
     platform = str((agent.get("os") or {}).get("platform") or "").lower()
     if not platform:
         return False
-    os_type = _OS_TYPES.get(platform) or ("unix" if platform in _UNIX_PLATFORMS else "linux")
-    return wanted in (platform, os_type)
+    return wanted in (platform, _os_type(platform))
 
 
 async def _manager_agents(client, agent_id: Optional[str]) -> List[Dict[str, Any]]:

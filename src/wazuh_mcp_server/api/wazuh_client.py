@@ -1399,20 +1399,26 @@ class WazuhClient:
         name_contains: Optional[str] = None,
         state: Optional[str] = None,
         select: Optional[List[str]] = None,
+        service_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """One page of an agent's services (Windows services, systemd units, launchd jobs).
 
         4.x: GET /syscollector/{agent_id}/services, which exists from Wazuh 4.14.0. It has no
         filter parameters of its own, so the filters go in `q`. 5.x: wazuh-states-inventory-services.
+
+        On Windows service.id is the service's own name (W3SVC) and service.name is the display
+        name, which is in the language of the installation.
         """
         if await self.is_v5():
-            filters = {"service.name": name, "service.state": state}
+            filters = {"service.id": service_id, "service.name": name, "service.state": state}
             contains = {"service.name": name_contains}
             return await self._v5_inventory_page("services", agent_id, limit, offset, filters, contains, select)
         params: Dict[str, Any] = {"limit": limit}
         if offset:
             params["offset"] = offset
-        query = [f"service.name={name}"] if name else []
+        query = [f"service.id={service_id}"] if service_id else []
+        if name:
+            query.append(f"service.name={name}")
         if name_contains:
             query.append(f"service.name~{name_contains}")
         if state:

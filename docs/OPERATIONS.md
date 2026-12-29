@@ -301,7 +301,7 @@ curl -s -X POST $BASE/mcp "${H[@]}" -H "MCP-Session-Id: $SID" \
 curl -s -X DELETE $BASE/mcp -H "Authorization: Bearer $TOKEN" -H "MCP-Session-Id: $SID"   # 204
 ```
 
-`tools/list` returns only the tools the token's scopes allow: 61 for a read-only key, 75 with `wazuh:write`, fewer if toolsets are restricted.
+`tools/list` returns only the tools the token's scopes allow: 62 for a read-only key, 76 with `wazuh:write`, fewer if toolsets are restricted.
 
 ## Capacity and tuning
 

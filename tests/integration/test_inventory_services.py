@@ -141,6 +141,22 @@ class TestServices:
         assert error and "4.14.0" not in text
 
     @pytest.mark.asyncio
+    async def test_service_id_is_its_own_filter(self, monkeypatch):
+        # #221: on Windows service.id is W3SVC and service.name is the (translated) display name
+        backend = Backend("4", [SERVICE_V4])
+        arguments = {"agent_id": "002", "service_id": "W3SVC", "state": "RUNNING"}
+        error, _ = await call(monkeypatch, backend, "get_agent_services", arguments)
+        assert not error and backend.requests[0][1]["q"] == "service.id=W3SVC;service.state=RUNNING"
+
+        backend = Backend("5", hits=[SERVICE_V5])
+        error, _ = await call(monkeypatch, backend, "get_agent_services", {"agent_id": "002", "service_id": "W3SVC"})
+        assert not error
+        assert backend.searches[0][1]["query"]["bool"]["filter"] == [
+            {"term": {"wazuh.agent.id": "002"}},
+            {"term": {"service.id": "W3SVC"}},
+        ]
+
+    @pytest.mark.asyncio
     async def test_5x(self, monkeypatch):
         backend = Backend("5", hits=[SERVICE_V5])
         arguments = {"agent_id": "002", "name": "W3SVC", "name_contains": "w3", "state": "RUNNING"}
@@ -284,6 +300,7 @@ class TestRegistration:
             ("get_agent_services", {"agent_id": "002", "name": "user@1000.service"}),
             ("get_agent_services", {"agent_id": "002", "state": "RUNNING,STOPPED"}),
             ("get_agent_services", {"agent_id": "002", "limit": 1001}),
+            ("get_agent_services", {"agent_id": "002", "service_id": "W3SVC;service.state=x"}),
             ("get_agent_hotfixes", {"agent_id": "002", "hotfix": "KB1 OR 1=1"}),
             ("get_agent_hotfixes", {"agent_id": "002", "offset": -1}),
             ("get_agent_os", {"agent_id": "../2"}),

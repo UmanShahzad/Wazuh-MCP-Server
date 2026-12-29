@@ -268,7 +268,7 @@ With `REDIS_URL` set, the server starts even if Redis is unreachable. While Redi
 How tool exposure works:
 
 - **Hidden tools** are removed from `tools/list`. A `tools/call` for one returns an `isError` result: `Tool '<name>' is disabled on this server`. Scope filtering still applies to the tools that remain.
-- **Catalogue size:** the full catalogue of 75 tools is about 60 KB of JSON (61 KB with `lookup_threat_intel`) and is sent to the model with every request. Trimming it helps small local models most; see [Local LLMs](LOCAL_LLM.md).
+- **Catalogue size:** the full catalogue of 76 tools is about 60 KB of JSON (61 KB with `lookup_threat_intel`) and is sent to the model with every request. Trimming it helps small local models most; see [Local LLMs](LOCAL_LLM.md).
 - **External traffic:** `web_search` (`search_external_context`) and `threat_intel` (`lookup_threat_intel`, listed only when `WAZUH_THREAT_INTEL=true`) are the toolsets that send data outside your network. Vulnerability intelligence downloads two public feeds but sends nothing. Drop them for air-gapped deployments.
 - **Annotations and schemas:** every tool carries MCP tool annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) and a closed input schema (`additionalProperties: false`). Annotations are hints for clients; the server still enforces authorization by scope.
 
@@ -437,7 +437,7 @@ Variables not listed on this page are not read by the server. In particular, `VE
 
 | Scope | Tools | Covers |
 |-------|-------|--------|
-| `wazuh:read` | 61 (62 with threat intel on) | Alerts, agents, vulnerabilities, analysis, compliance, system monitoring, and the `wazuh_check_*` verification tools |
+| `wazuh:read` | 62 (63 with threat intel on) | Alerts, agents, vulnerabilities, analysis, compliance, system monitoring, and the `wazuh_check_*` verification tools |
 | `wazuh:write` | 14 (up to 16) | Active response (block, isolate, kill, disable user, quarantine, restart, generic command) and the matching rollback tools. Also `save_sigma_rule` and `export_wazuh_alerts`, each listed only when its directory is set |
 
 - **Fail-closed:** a token without a scope claim is read-only.

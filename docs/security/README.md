@@ -359,8 +359,9 @@ On Wazuh 5.0 the server calls fewer Manager endpoints, and needs:
 
 The Indexer account needs search access to `wazuh-alerts-*` and
 `wazuh-states-vulnerabilities-*` on 4.x (plus `wazuh-states-inventory-packages-*`,
-`wazuh-states-inventory-processes-*` and `wazuh-states-inventory-system-*` for
-`search_installed_software` and `search_process_inventory`), and to `wazuh-findings-v5*`, `wazuh-events-v5*`,
+`wazuh-states-inventory-processes-*`, `wazuh-states-inventory-services-*` and
+`wazuh-states-inventory-system-*` for `search_installed_software`, `search_process_inventory` and
+`search_service_inventory`), and to `wazuh-findings-v5*`, `wazuh-events-v5*`,
 `wazuh-states-*`, `wazuh-threatintel-rules`, `wazuh-threatintel-decoders` and
 `wazuh-active-responses*` on 5.x (prefixed with the remote cluster name
 when `ccs_prefix` is used), and `cluster:monitor/health` for the `/ready` probe

@@ -323,6 +323,35 @@ class TestCoverage:
         coverage = (await si.search_software(client, os_platform="linux"))["data"]["coverage"]
         assert coverage["agents_in_scope"] == 1 and coverage["without_inventory"][0]["id"] == "011"
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("v5,field", [(False, "host.os"), (True, "wazuh.agent.host.os")])
+    async def test_an_os_type_finds_records_that_carry_only_the_platform(self, v5, field):
+        # #173: a 4.14.12 system inventory has host.os.platform (debian, ubuntu) and no host.os.type
+        index = wcs.INVENTORY_INDEX["packages"] if v5 else si.V4_PACKAGES_INDEX
+        system = {"_shards": {"total": 1}, "aggregations": {"agents": {"buckets": [{"key": "007"}]}}}
+        client = _Client({index: _response(with_inventory=("007",)), si.V4_SYSTEM_INDEX: system}, v5=v5)
+        await si.search_software(client, os_platform="Linux")
+        _, body = client._indexer_client.calls[0]
+        clause = (body["query"] if not v5 else _filters(body)[0])["bool"]["should"]
+        assert clause[:2] == [
+            {"term": {f"{field}.platform": {"value": "Linux", "case_insensitive": True}}},
+            {"term": {f"{field}.type": {"value": "Linux", "case_insensitive": True}}},
+        ]
+        (untyped,) = clause[2:]
+        assert untyped["bool"]["filter"] == [{"exists": {"field": f"{field}.platform"}}]
+        excluded = untyped["bool"]["must_not"]
+        assert excluded[0] == {"exists": {"field": f"{field}.type"}}
+        names = {c["term"][f"{field}.platform"]["value"] for c in excluded[1:]}
+        assert {"windows", "darwin", "sunos", "freebsd"} <= names and "debian" not in names
+
+    @pytest.mark.parametrize(
+        "wanted,platforms",
+        [("macos", ["darwin"]), ("unix", sorted(si._UNIX_PLATFORMS)), ("windows", []), ("debian", [])],
+    )
+    def test_other_os_types_name_their_platforms(self, wanted, platforms):
+        clauses = si._typed_by_platform("host.os", wanted)
+        assert [c["term"]["host.os.platform"]["value"] for c in clauses] == platforms
+
     @pytest.mark.parametrize(
         "platform,wanted,expected",
         [

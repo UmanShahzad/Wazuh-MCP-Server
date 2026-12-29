@@ -94,7 +94,7 @@ Every request carries every tool definition. The figures below were measured on 
 | All 55 tools | ~6.6k | 25/25 | 15.8 s |
 | `alerts,agents,vulnerabilities,analysis,response` (38 tools) | ~4.9k | 21/21 (same 21 as the full run) | 10.9 s |
 
-The catalogue has grown since: 75 tools and 60 KB now, about 12.5k tokens at the same ratio, and 55 tools and 49 KB (about 10k tokens) for the five toolsets in the second row. The timings have not been measured again.
+The catalogue has grown since: 76 tools and 60 KB now, about 12.5k tokens at the same ratio, and 56 tools and 49 KB (about 10k tokens) for the five toolsets in the second row. The timings have not been measured again.
 
 On these scenarios the smaller catalogue didn't change accuracy — it made every answer faster. Accuracy effects show up with weaker models and harder, multi-step requests, so measure your own. Expose only what the deployment needs:
 
