@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Targeted accounts**: `get_targeted_accounts` groups every authentication failure in a window by the account it was aimed at and returns, per account, the number of sources, the top source IPs, the hosts, first and last seen, and whether the account then logged in successfully and from an address that had been failing. It also lists the source IPs that failed against the most accounts, which is what password spraying looks like. Two Indexer aggregations, read-only (`wazuh:read`), 4.x and 5.x. 77 tools.
+
 ## [5.4.0] - 2027-01-01
 
 A detection and investigation release, and a second transport. 76 tools (from 61): file integrity events, rule and decoder lookup, alert trends, geography and beaconing, 12 named hunts, Sigma rule drafting, alert export, and fleet-wide software, process and service search. The server can now run over stdio for clients that start it as a process, and can mask internal identifiers before they reach the model. Active-response alerts are no longer counted as attacks. A 5.3.0 configuration starts unchanged; see [UPGRADING.md](https://github.com/alokemajumder/Wazuh-MCP-Server/blob/main/UPGRADING.md#upgrading-to-540).

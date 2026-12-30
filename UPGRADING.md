@@ -1,5 +1,11 @@
 # Upgrading
 
+## Upgrading to the next release (unreleased, on `main`)
+
+No configuration changes are required.
+
+**One more read tool**, `get_targeted_accounts`, in the `analysis` toolset. It needs `WAZUH_INDEXER_HOST` and nothing new in the Indexer account: it reads the alert indices the other analysis tools read. The catalogue is 77 tools.
+
 ## Upgrading to 5.4.0
 
 No configuration changes are required: a 5.3.0 configuration starts unchanged.

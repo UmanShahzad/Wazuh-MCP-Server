@@ -32,7 +32,7 @@ An open-source [Model Context Protocol](https://modelcontextprotocol.io/) server
 | **A Wazuh admin** | "Which agents are disconnected?" "Is the cluster healthy?" "Why did rule 5710 fire?" | Agent, cluster, rule and decoder answers without the dashboard or `curl`, on Wazuh 4.8 through 5.0 with the same commands |
 | **In IT or patching** | "Which hosts still have OpenSSL 3.0?" "Which open CVEs are being exploited right now?" "What is listening on 3389?" | Software, port and process inventory across every agent, and a patch list ordered by real exploitation, not CVSS alone |
 | **A security lead or auditor** | "Where do we stand on ISO 27001 Annex A?" "Is this week worse than last?" | PCI-DSS, HIPAA, SOX, GDPR, NIST and ISO 27001 views, trend comparisons, and results that state what they could not read |
-| **A developer building agents** | Connect over stdio or Streamable HTTP and list the tools | 76 typed tools with closed schemas, MCP 2026-07-28 with older clients still served, OAuth, toolset filtering for small models, and a tool-selection eval |
+| **A developer building agents** | Connect over stdio or Streamable HTTP and list the tools | 77 typed tools with closed schemas, MCP 2026-07-28 with older clients still served, OAuth, toolset filtering for small models, and a tool-selection eval |
 
 It works with Claude, with a local model behind Open WebUI when nothing may leave the network, and with any MCP client. If it saves you time, a star helps other Wazuh users find it.
 
@@ -45,7 +45,7 @@ It works with Claude, with a local model behind Open WebUI when nothing may leav
 - **From alert to detection in one conversation.** Look up why a rule fired, hunt with 12 named hunts, score beaconing, follow an attack along the ATT&CK tactics, then draft a Sigma rule from what you found, test it on your own data and stage it for review.
 - **Patch what is being exploited, not what scores highest.** Open CVEs ranked by CISA KEV and FIRST EPSS evidence, joined to the hosts that have them. The feeds are downloaded whole, so your CVE list never leaves the server.
 - **Runs the way you work.** `wazuh-mcp-server --stdio` for a desktop client or an editor. HTTP with OAuth and OpenID Connect sign-in for a team. A ready vLLM + Open WebUI stack when nothing may leave the network, which is also the default: no outside call is made until you turn one on.
-- **Built to be trusted with a SIEM.** 76 tools, read-only by default, closed input schemas, credentials redacted from every result, over 2,000 tests, and a [security model](#security-model) written down.
+- **Built to be trusted with a SIEM.** 77 tools, read-only by default, closed input schemas, credentials redacted from every result, over 2,000 tests, and a [security model](#security-model) written down.
 
 [Get it running](#quick-start) in a few minutes, or see [what you can ask it](#what-you-can-ask).
 
@@ -57,7 +57,7 @@ flowchart LR
     subgraph S["Wazuh MCP Server"]
         direction TB
         A["Authentication, scopes, rate limits"]
-        T["76 tools, 10 prompts, 7 resources"]
+        T["77 tools, 10 prompts, 7 resources"]
         O["Redaction, masking, completeness notices, audit log"]
         A --> T --> O
     end
@@ -212,14 +212,14 @@ For smaller models, expose fewer tools with `WAZUH_TOOLSETS` / `WAZUH_DISABLED_T
 
 ## Tools
 
-76 tools (77 with `WAZUH_THREAT_INTEL=true`), grouped into toolsets that can be enabled with `WAZUH_TOOLSETS` (comma-separated; default all). **R** = `wazuh:read`, **W** = `wazuh:write`.
+77 tools (78 with `WAZUH_THREAT_INTEL=true`), grouped into toolsets that can be enabled with `WAZUH_TOOLSETS` (comma-separated; default all). **R** = `wazuh:read`, **W** = `wazuh:write`.
 
 | Toolset | Count | Tools |
 |---------|-------|-------|
 | `alerts` | 6 R, 1 W | `get_wazuh_alerts`, `get_wazuh_alert_summary`, `get_alerts_aggregated`, `analyze_alert_patterns`, `search_security_events`, `get_fim_events`, `export_wazuh_alerts` (every matching alert to a JSON Lines file on the server; listed with `WAZUH_EXPORT_DIR`) |
 | `agents` | 13 R | `get_wazuh_agents`, `get_wazuh_running_agents`, `check_agent_health`, `get_agent_processes`, `get_agent_ports`, `get_agent_services`, `get_agent_hotfixes`, `get_agent_os`, `get_agent_packages`, `search_installed_software` (which hosts have a package, across the fleet; needs the Indexer and Wazuh 4.13+), `search_process_inventory` (which hosts run a process, same requirements), `search_service_inventory` (which hosts have a service, running or not; needs Wazuh 4.14+), `get_agent_configuration` |
 | `vulnerabilities` | 5 R | `get_wazuh_vulnerabilities`, `get_wazuh_critical_vulnerabilities`, `get_wazuh_vulnerability_summary`, `get_vulnerability_priorities` (CISA KEV / FIRST EPSS ranking, off unless `WAZUH_VULN_INTEL=true`), `check_vulnerability_pipeline` (tells "no vulnerabilities" from "not scanned") |
-| `analysis` | 13 R, 1 W | `analyze_security_threat`, `get_entity_timeline` (one IP, agent or user in time order), `get_attack_chains` (ATT&CK tactic progression per agent, IP or user), `get_alert_trends` (timeline, window comparison, baseline, weekday by hour heatmap), `get_alert_geo_distribution`, `detect_beaconing`, `run_threat_hunt` (named hunts for common attack techniques), `draft_sigma_rule`, `test_sigma_rule` and `save_sigma_rule` (Sigma rule drafts: written from alerts, validated, run against your data, staged for review; W, listed only with `WAZUH_SIGMA_STAGING_DIR`), `check_ioc_reputation`, `perform_risk_assessment`, `get_top_security_threats`, `generate_security_report` |
+| `analysis` | 14 R, 1 W | `analyze_security_threat`, `get_entity_timeline` (one IP, agent or user in time order), `get_attack_chains` (ATT&CK tactic progression per agent, IP or user), `get_targeted_accounts` (accounts under login attack, their sources, and whether a login then succeeded), `get_alert_trends` (timeline, window comparison, baseline, weekday by hour heatmap), `get_alert_geo_distribution`, `detect_beaconing`, `run_threat_hunt` (named hunts for common attack techniques), `draft_sigma_rule`, `test_sigma_rule` and `save_sigma_rule` (Sigma rule drafts: written from alerts, validated, run against your data, staged for review; W, listed only with `WAZUH_SIGMA_STAGING_DIR`), `check_ioc_reputation`, `perform_risk_assessment`, `get_top_security_threats`, `generate_security_report` |
 | `web_search` | 1 R | `search_external_context` — You.com web search; returns a "not enabled" result unless `YDC_API_KEY` is set |
 | `threat_intel` | 1 R | `lookup_threat_intel` — looks an IP, domain, hash or URL up with VirusTotal (default), and optionally AbuseIPDB, GreyNoise, AlienVault OTX, NetAPI, ThreatFox, URLhaus, CrowdSec, InternetData and your own MISP. Listed only when `WAZUH_THREAT_INTEL=true`; private IPs and internal names are never sent |
 | `compliance` | 6 R | `run_compliance_check` (PCI-DSS, HIPAA, SOX, GDPR, NIST, ISO27001), `get_iso27001_dashboard`, `get_iso27001_control_detail`, `get_iso27001_gap_analysis`, `get_iso27001_alerts`, `get_sca_policy_checks` |
@@ -228,7 +228,7 @@ For smaller models, expose fewer tools with `WAZUH_TOOLSETS` / `WAZUH_DISABLED_T
 | `response` — rollback | 5 W | `wazuh_unisolate_host`, `wazuh_enable_user`, `wazuh_restore_file`, `wazuh_firewall_allow`, `wazuh_host_allow` |
 | `response` — verification | 5 R | `wazuh_check_blocked_ip`, `wazuh_check_agent_isolation`, `wazuh_check_process`, `wazuh_check_user_status`, `wazuh_check_file_quarantine` |
 
-- Totals by default: 62 read tools (63 with threat intel on) and 14 write tools. `save_sigma_rule` and `export_wazuh_alerts` are two more write tools, each listed only when its directory is configured. Tokens without `wazuh:write` do not see the write tools in `tools/list`.
+- Totals by default: 63 read tools (64 with threat intel on) and 14 write tools. `save_sigma_rule` and `export_wazuh_alerts` are two more write tools, each listed only when its directory is configured. Tokens without `wazuh:write` do not see the write tools in `tools/list`.
 - In multi-cluster mode one more tool, `list_wazuh_clusters` (`system`, read), is added and every tool accepts an optional `cluster_id`.
 - `WAZUH_DISABLED_TOOLS` hides individual tools. Hidden tools are removed from `tools/list` and refused by `tools/call`; unknown toolset or tool names stop the server at startup.
 - Every tool carries MCP annotations derived from its scope: read tools are `readOnlyHint: true`; containment tools are `destructiveHint: true`; rollback tools and the two file-writing tools are `destructiveHint: false`; `search_external_context` and `lookup_threat_intel` are `openWorldHint: true`.
