@@ -170,9 +170,9 @@ on every replica.
 Two scopes exist: `wazuh:read` and `wazuh:write`. Enforcement is in `handle_tools_call`
 (`server.py`):
 
-- `WRITE_SCOPE_TOOLS` lists the 14 state-changing active-response tools and two tools that only
+- `WRITE_SCOPE_TOOLS` lists the 14 state-changing active-response tools and three tools that only
   write a file to an operator-configured directory on the server (`save_sigma_rule`,
-  `export_wazuh_alerts`), and `record_triage_verdict`, which appends to the server's triage
+  `export_wazuh_alerts`, `export_stix_indicators`), and `record_triage_verdict`, which appends to the server's triage
   index. The 14: `wazuh_block_ip`,
   `wazuh_isolate_host`, `wazuh_kill_process`, `wazuh_disable_user`, `wazuh_quarantine_file`,
   `wazuh_active_response`, `wazuh_firewall_drop`, `wazuh_host_deny`, `wazuh_restart`,

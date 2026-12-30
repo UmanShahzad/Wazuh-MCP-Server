@@ -121,7 +121,7 @@ Compact results are serialized without indentation. Pass `"compact": false` for 
 | `alerts` | 6, plus `export_wazuh_alerts` when `WAZUH_EXPORT_DIR` is set |
 | `agents` | 12 |
 | `vulnerabilities` | 5 |
-| `analysis` | 13, plus `save_sigma_rule` when `WAZUH_SIGMA_STAGING_DIR` is set |
+| `analysis` | 13, plus `save_sigma_rule` when `WAZUH_SIGMA_STAGING_DIR` is set and `export_stix_indicators` when `WAZUH_EXPORT_DIR` and `WAZUH_STIX_IDENTITY_NAME` are |
 | `web_search` | 1 (`search_external_context`; sends the query to You.com) |
 | `threat_intel` | 1 (`lookup_threat_intel`; sends the indicator to the configured threat-intel services, listed only when `WAZUH_THREAT_INTEL=true`) |
 | `cases` | 2 (`get_triage_history` and `record_triage_verdict`), listed only when `WAZUH_TRIAGE_STORE` is set |
@@ -136,7 +136,7 @@ WAZUH_DISABLED_TOOLS=wazuh_restart,wazuh_active_response
 
 ### Scopes
 
-Tools require `wazuh:read` (62 tools, 63 with threat intel on) or `wazuh:write` (14 tools, 15 with `WAZUH_SIGMA_STAGING_DIR` set). `export_wazuh_alerts` is one more write tool when `WAZUH_EXPORT_DIR` is set, and `WAZUH_TRIAGE_STORE` adds `get_triage_history` (read) and `record_triage_verdict` (write). Write tools are omitted from `tools/list` for tokens without `wazuh:write`, and refused if called. Every write-tool call that passes the scope, confirmation and argument checks is logged to the `wazuh_mcp_server.audit` logger with the principal, session and arguments.
+Tools require `wazuh:read` (62 tools, 63 with threat intel on) or `wazuh:write` (14 tools, 15 with `WAZUH_SIGMA_STAGING_DIR` set). `export_wazuh_alerts` is one more write tool when `WAZUH_EXPORT_DIR` is set, `export_stix_indicators` another when `WAZUH_STIX_IDENTITY_NAME` is set as well, and `WAZUH_TRIAGE_STORE` adds `get_triage_history` (read) and `record_triage_verdict` (write). Write tools are omitted from `tools/list` for tokens without `wazuh:write`, and refused if called. Every write-tool call that passes the scope, confirmation and argument checks is logged to the `wazuh_mcp_server.audit` logger with the principal, session and arguments.
 
 ### Active-response guard-rails
 
@@ -163,7 +163,7 @@ Every tool carries MCP tool annotations derived from its scope:
 | Read tools | `readOnlyHint: true`, `openWorldHint: false` (`true` for `search_external_context` and `lookup_threat_intel`) |
 | Write tools | `readOnlyHint: false`, `destructiveHint: true`, `idempotentHint: false`, `openWorldHint: false` |
 | Reversal tools (`wazuh_unisolate_host`, `wazuh_enable_user`, `wazuh_restore_file`, `wazuh_firewall_allow`, `wazuh_host_allow`) | As write tools, but `destructiveHint: false` |
-| File-writing tools (`save_sigma_rule` and `export_wazuh_alerts`) | As write tools, but `destructiveHint: false`: they add a file on the server and change nothing in Wazuh |
+| File-writing tools (`save_sigma_rule`, `export_wazuh_alerts` and `export_stix_indicators`) | As write tools, but `destructiveHint: false`: they add a file on the server and change nothing in Wazuh |
 | `record_triage_verdict` | As a write tool, but `destructiveHint: false`: it appends a record to the server's triage index and changes nothing in Wazuh |
 
 Annotations are hints for clients deciding when to ask for approval. Authorization is enforced by scope on the server.

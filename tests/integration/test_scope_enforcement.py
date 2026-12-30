@@ -58,7 +58,7 @@ class TestReadTokenDeniedWriteTools:
         # A tool execution error (visible to the model), and nothing reached Wazuh
         assert result["isError"] is True
         # The file-writing tools and the triage record are off until configured; then they too need wazuh:write
-        unlisted = tool in ("save_sigma_rule", "export_wazuh_alerts", "record_triage_verdict")
+        unlisted = tool in ("save_sigma_rule", "export_wazuh_alerts", "export_stix_indicators", "record_triage_verdict")
         expected = "is disabled on this server" if unlisted else "Insufficient permissions"
         assert expected in result["content"][0]["text"]
         assert _stub_cluster.calls == []

@@ -36,6 +36,7 @@ from wazuh_mcp_server import (
     completeness,
     sigma_rules,
     soc_prompts,
+    stix_export,
     threat_hunts,
     triage,
 )
@@ -2078,6 +2079,8 @@ WRITE_SCOPE_TOOLS = frozenset(
         "save_sigma_rule",
         # Writes a file of alerts on this server (the export directory only), nothing in Wazuh
         "export_wazuh_alerts",
+        # Writes a STIX bundle of indicators to the export directory, nothing in Wazuh
+        "export_stix_indicators",
         # Appends a record to this server's triage store, nothing in Wazuh's own data
         "record_triage_verdict",
     }
@@ -2240,6 +2243,8 @@ if output_masker is not None:
 sigma_staging = sigma_rules.staging_dir()
 # Where export_wazuh_alerts may write; unset, the tool is not listed. A bad path stops startup.
 alert_export_dir = alert_export.export_dir()
+# Producer identity for export_stix_indicators; unset, the tool is not listed. A bad value stops startup.
+stix_settings = stix_export.settings()
 # Where triage verdicts are kept; unset, the two tools are not listed. A bad value stops startup.
 triage_settings = triage.settings()
 if triage_settings is not None:
@@ -3531,6 +3536,63 @@ async def handle_tools_list(params: Dict[str, Any], session: MCPSession) -> Dict
                     "count": {"type": "integer", "minimum": 1, "maximum": 10, "default": 5},
                 },
                 "required": ["query"],
+            },
+        },
+        {
+            "name": "export_stix_indicators",
+            "description": (
+                "Write indicators (IPs, domains, URLs, file hashes) that an investigation found hostile to a "
+                "STIX 2.1 bundle file in the server's export directory, for another team or for MISP or OpenCTI. "
+                "Nothing is sent: the result is the file name, counts and SHA-256. Private addresses, internal "
+                "names and anything inside the organisation's own networks or domains are left out and listed "
+                "as dropped. Export only indicators the evidence supports, and choose the TLP marking with the "
+                "analyst"
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string", "maxLength": 200, "description": "Name of the report in the bundle"},
+                    "description": {
+                        "type": "string",
+                        "maxLength": 2000,
+                        "description": "What was observed. Written into the file as it is: no internal names",
+                    },
+                    "indicators": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 500,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "type": {"type": "string", "enum": ["ip", "domain", "url", "hash"]},
+                                "value": {"type": "string", "maxLength": 2048},
+                                "description": {"type": "string", "maxLength": 300},
+                            },
+                            "required": ["type", "value"],
+                            "additionalProperties": False,
+                        },
+                    },
+                    "tlp": {
+                        "type": "string",
+                        "enum": ["clear", "green", "amber", "red"],
+                        "default": "amber",
+                        "description": "Traffic Light Protocol marking on every object",
+                    },
+                    "confidence": {"type": "integer", "minimum": 0, "maximum": 100},
+                    "valid_days": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 3650,
+                        "description": "Indicators stop being valid after this many days (default: no end)",
+                    },
+                    "attack_techniques": {
+                        "type": "array",
+                        "maxItems": 10,
+                        "items": {"type": "string"},
+                        "description": "ATT&CK technique IDs the indicators point to, e.g. T1110.001",
+                    },
+                },
+                "required": ["title", "indicators"],
             },
         },
         {
@@ -5144,6 +5206,60 @@ async def handle_tools_call(params: Dict[str, Any], session: MCPSession) -> Dict
             _success = True
             return _tool_result(f"External Context:\n{json.dumps(result, indent=2, default=str)}")
 
+        elif tool_name == "export_stix_indicators":
+            if stix_settings is None:
+                raise ToolValidationError(
+                    "export",
+                    "STIX export is off on this server",
+                    "An operator sets WAZUH_EXPORT_DIR and WAZUH_STIX_IDENTITY_NAME to allow it",
+                )
+            items = arguments.get("indicators")
+            if not isinstance(items, list) or not items:
+                raise ToolValidationError("indicators", "must be a list with at least one indicator")
+            if len(items) > stix_export.MAX_INDICATORS:
+                raise ToolValidationError("indicators", f"at most {stix_export.MAX_INDICATORS} per export")
+            indicators = []
+            for position, item in enumerate(items, start=1):
+                where = f"indicators[{position}]"
+                if not isinstance(item, dict) or set(item) - {"type", "value", "description"}:
+                    raise ToolValidationError(where, "must be an object with type, value and optionally description")
+                kind = item.get("type")
+                if kind not in stix_export.TYPES:
+                    raise ToolValidationError(f"{where}.type", "must be ip, domain, url or hash")
+                try:
+                    value = validate_indicator(item.get("value"), kind, param_name=f"{where}.value")
+                except ToolValidationError:
+                    # Without the value: it may be an internal one, and this text is what the caller reads
+                    raise ToolValidationError(f"{where}.value", f"is not a valid {kind}") from None
+                indicators.append({"type": kind, "value": value, "description": item.get("description")})
+            confidence = arguments.get("confidence")
+            if confidence is not None:
+                confidence = validate_limit(confidence, min_val=0, max_val=100, param_name="confidence")
+            valid_days = arguments.get("valid_days")
+            if valid_days is not None:
+                valid_days = validate_limit(valid_days, min_val=1, max_val=3650, param_name="valid_days")
+            techniques = arguments.get("attack_techniques") or []
+            if not isinstance(techniques, list):
+                raise ToolValidationError("attack_techniques", "must be a list of ATT&CK technique IDs")
+            try:
+                result = await asyncio.to_thread(
+                    stix_export.export,
+                    stix_settings,
+                    threat_intel.prepare,
+                    principal=auth_token.api_key_id if auth_token else "unknown",
+                    indicators=indicators,
+                    title=arguments.get("title"),
+                    description=arguments.get("description"),
+                    tlp=arguments.get("tlp") or "amber",
+                    confidence=confidence,
+                    valid_days=valid_days,
+                    techniques=techniques,
+                    known=(lambda text: output_masker.mask_text(text) != text) if output_masker is not None else None,
+                )
+            except stix_export.StixError as e:
+                return _refused(_mask_text(str(e)))
+            _success = True
+            return _tool_result(f"STIX Export:\n{json.dumps(result, indent=2, default=str)}")
         elif tool_name in ("get_triage_history", "record_triage_verdict"):
             if triage_settings is None:
                 raise ToolValidationError(
