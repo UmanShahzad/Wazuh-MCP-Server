@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **STIX 2.1 export**: `export_stix_indicators` writes the IPs, domains, URLs and file hashes an investigation found hostile to a STIX 2.1 bundle in `WAZUH_EXPORT_DIR`: producer identity, TLP marking, one indicator per value, optional ATT&CK techniques with `indicates` relationships, and a report that holds them together. The file loads into MISP or OpenCTI as it is; the server sends it nowhere. Private and reserved addresses, internal names, URLs with credentials or with such a value in their path or query, anything inside `WAZUH_MASK_NETWORKS` or `WAZUH_MASK_DOMAINS`, and with output masking on anything the server masks, are left out and reported by position; a title or description containing one stops the export. Bundles pass the OASIS `stix2-validator`. Needs `wazuh:write` and is listed only when `WAZUH_EXPORT_DIR` and the new `WAZUH_STIX_IDENTITY_NAME` are both set. No new dependency.
+
+### Fixed
+
+- **`lookup_threat_intel` could send a private address written as IPv4-compatible or IPv4-translated IPv6** (`::10.0.0.5`, `::ffff:0:10.0.0.5`) to the configured providers. Both forms are now read as the IPv4 address they stand for and refused like it.
+
 ## [5.4.0] - 2027-01-01
 
 A detection and investigation release, and a second transport. 76 tools (from 61): file integrity events, rule and decoder lookup, alert trends, geography and beaconing, 12 named hunts, Sigma rule drafting, alert export, and fleet-wide software, process and service search. The server can now run over stdio for clients that start it as a process, and can mask internal identifiers before they reach the model. Active-response alerts are no longer counted as attacks. A 5.3.0 configuration starts unchanged; see [UPGRADING.md](https://github.com/alokemajumder/Wazuh-MCP-Server/blob/main/UPGRADING.md#upgrading-to-540).

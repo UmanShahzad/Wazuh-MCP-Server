@@ -1,5 +1,13 @@
 # Upgrading
 
+## Upgrading to the next release (unreleased, on `main`)
+
+No configuration changes are required.
+
+**One more tool, off by default.** `export_stix_indicators` writes indicators to a STIX 2.1 bundle file. It is listed only when `WAZUH_EXPORT_DIR` and the new `WAZUH_STIX_IDENTITY_NAME` are both set, and needs the `wazuh:write` scope. Setting `WAZUH_STIX_IDENTITY_NAME` without `WAZUH_EXPORT_DIR` stops startup. See [`export_stix_indicators`](docs/api/security-analysis.md#export_stix_indicators).
+
+**New settings**, both optional: `WAZUH_STIX_IDENTITY_NAME` and `WAZUH_STIX_IDENTITY_CLASS` (default `organization`).
+
 ## Upgrading to 5.4.0
 
 No configuration changes are required: a 5.3.0 configuration starts unchanged.

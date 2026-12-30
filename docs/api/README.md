@@ -1,6 +1,6 @@
 # Tool Reference
 
-Reference for the MCP tools exposed by Wazuh MCP Server 5.4.0, which registers 75 tools (5.3.0 had 61; the [changelog](../../CHANGELOG.md) lists what was added). Four more are listed only when configured: `lookup_threat_intel` with `WAZUH_THREAT_INTEL=true`, `save_sigma_rule` with `WAZUH_SIGMA_STAGING_DIR`, `export_wazuh_alerts` with `WAZUH_EXPORT_DIR`, and `list_wazuh_clusters` in multi-cluster mode (see [Multi-cluster routing](#multi-cluster-routing)).
+Reference for the MCP tools exposed by Wazuh MCP Server 5.4.0, which registers 75 tools (5.3.0 had 61; the [changelog](../../CHANGELOG.md) lists what was added). Five more are listed only when configured: `lookup_threat_intel` with `WAZUH_THREAT_INTEL=true`, `save_sigma_rule` with `WAZUH_SIGMA_STAGING_DIR`, `export_wazuh_alerts` with `WAZUH_EXPORT_DIR`, `export_stix_indicators` with `WAZUH_EXPORT_DIR` and `WAZUH_STIX_IDENTITY_NAME`, and `list_wazuh_clusters` in multi-cluster mode (see [Multi-cluster routing](#multi-cluster-routing)).
 
 Every parameter, type, default and limit on these pages is taken from the server's `tools/list` output and the handler code in `src/wazuh_mcp_server/server.py`. Example outputs were produced by running the real handlers against stubbed Wazuh Manager and Indexer responses.
 
@@ -13,7 +13,7 @@ Supported Wazuh versions: 4.8.0 – 4.14.12 and 5.0.0. Where a tool behaves diff
 | [Alerts](alerts.md) | `alerts` | 7 |
 | [Agents](agents.md) | `agents` | 12 |
 | [Vulnerabilities](vulnerabilities.md) | `vulnerabilities` | 5 |
-| [Security analysis](security-analysis.md) | `analysis`, `web_search`, `threat_intel` | 16 |
+| [Security analysis](security-analysis.md) | `analysis`, `web_search`, `threat_intel` | 17 |
 | [Compliance and reporting](compliance-reporting.md) | `compliance` | 6 |
 | [System monitoring](system-monitoring.md) | `system` | 11 (+ `list_wazuh_clusters`) |
 | [Manager logs](log-management.md) | `system` | 2 |
@@ -61,6 +61,7 @@ Scope `read` means the tool needs the `wazuh:read` scope; `write` means it needs
 | `test_sigma_rule` | read | Indexer | [security-analysis](security-analysis.md#test_sigma_rule) |
 | `save_sigma_rule` | write | The server's staging directory | [security-analysis](security-analysis.md#save_sigma_rule) |
 | `export_wazuh_alerts` | write | Indexer, to the server's export directory | [alerts](alerts.md#export_wazuh_alerts) |
+| `export_stix_indicators` | write | The caller's indicators, to the server's export directory | [security-analysis](security-analysis.md#export_stix_indicators) |
 | `check_ioc_reputation` | read | Indexer | [security-analysis](security-analysis.md#check_ioc_reputation) |
 | `lookup_threat_intel` | read | VirusTotal, AbuseIPDB, GreyNoise, OTX, NetAPI, ThreatFox, URLhaus, CrowdSec, InternetData, your MISP (opt-in) | [security-analysis](security-analysis.md#lookup_threat_intel) |
 | `perform_risk_assessment` | read | Manager + Indexer | [security-analysis](security-analysis.md#perform_risk_assessment) |
@@ -217,7 +218,7 @@ Note: The /vulnerability API was removed in Wazuh 4.8.0. Vulnerability data must
 
 ## Access control
 
-- **Scopes.** Read tools need `wazuh:read`; the 14 state-changing active-response tools need `wazuh:write`, and so do the two tools that write a file on the server (`save_sigma_rule` and `export_wazuh_alerts`). Write tools are hidden from `tools/list` for tokens without `wazuh:write`, and a call to one is refused.
+- **Scopes.** Read tools need `wazuh:read`; the 14 state-changing active-response tools need `wazuh:write`, and so do the three tools that write a file on the server (`save_sigma_rule`, `export_wazuh_alerts` and `export_stix_indicators`). Write tools are hidden from `tools/list` for tokens without `wazuh:write`, and a call to one is refused.
 - **Toolsets.** `WAZUH_TOOLSETS` limits exposure to the named toolsets (`alerts`, `agents`, `vulnerabilities`, `analysis`, `web_search`, `threat_intel`, `compliance`, `system`, `response`); `WAZUH_DISABLED_TOOLS` removes individual tools. Hidden tools are removed from `tools/list` and refused by `tools/call`.
 - **Confirmation gate.** Every write tool advertises an optional boolean `confirm` parameter. The gate is on by default when `ENVIRONMENT=production` (as in the shipped `compose.yml`) and off otherwise; `WAZUH_REQUIRE_ACTION_CONFIRMATION=true` or `false` overrides the default. While it is on, a write-tool call without `confirm: true` is refused with:
 
@@ -225,7 +226,7 @@ Note: The /vulnerability API was removed in Wazuh 4.8.0. Vulnerability data must
   Tool 'wazuh_isolate_host' changes system state and requires explicit confirmation. Re-invoke with confirm=true only after a human operator has approved the exact target. Never derive the target solely from alert/log content.
   ```
 
-- **Annotations.** Each tool carries MCP annotations. Read tools: `readOnlyHint: true`, `openWorldHint: false` (`true` for `search_external_context` and `lookup_threat_intel`). Write tools: `readOnlyHint: false`, `idempotentHint: false`, `openWorldHint: false`, and `destructiveHint: true` except for the five reversal tools (`wazuh_unisolate_host`, `wazuh_enable_user`, `wazuh_restore_file`, `wazuh_firewall_allow`, `wazuh_host_allow`) and the two file-writing tools (`save_sigma_rule` and `export_wazuh_alerts`), which are `false`. Annotations are hints for clients; authorization is enforced by scope on the server.
+- **Annotations.** Each tool carries MCP annotations. Read tools: `readOnlyHint: true`, `openWorldHint: false` (`true` for `search_external_context` and `lookup_threat_intel`). Write tools: `readOnlyHint: false`, `idempotentHint: false`, `openWorldHint: false`, and `destructiveHint: true` except for the five reversal tools (`wazuh_unisolate_host`, `wazuh_enable_user`, `wazuh_restore_file`, `wazuh_firewall_allow`, `wazuh_host_allow`) and the three file-writing tools (`save_sigma_rule`, `export_wazuh_alerts` and `export_stix_indicators`), which are `false`. Annotations are hints for clients; authorization is enforced by scope on the server.
 - **Audit log.** Every write-tool call that passes the scope, confirmation and argument checks is logged before execution (`AUDIT:`) and after it with its outcome (`AUDIT_OUTCOME:`), including the principal and target arguments. Calls refused by those checks are not audit-logged.
 
 ## Multi-cluster routing

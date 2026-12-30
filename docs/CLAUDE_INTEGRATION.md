@@ -160,7 +160,7 @@ The server refuses to start with a Google issuer and no `OAUTH_IDP_ALLOWED_DOMAI
 
 ## Write tools and confirmation
 
-Keys or identity-provider groups that grant `wazuh:write` expose the 14 active-response tools, and `save_sigma_rule` and `export_wazuh_alerts` when their directories are configured. With `ENVIRONMENT=production` (the `compose.yml` default) the confirmation gate is on: a write-tool call without `confirm: true` is refused with a message asking for human approval, and Claude has to call the tool again with `confirm: true`. Approve that second call only after checking the target. Fleet-wide blocks (`WAZUH_ALLOW_FLEET_AR`) and actions against the Manager (`WAZUH_ALLOW_MANAGER_AR`) stay refused unless the operator enables them. See [Active response](api/active-response.md#safety-controls).
+Keys or identity-provider groups that grant `wazuh:write` expose the 14 active-response tools, and `save_sigma_rule`, `export_wazuh_alerts` and `export_stix_indicators` when they are configured. With `ENVIRONMENT=production` (the `compose.yml` default) the confirmation gate is on: a write-tool call without `confirm: true` is refused with a message asking for human approval, and Claude has to call the tool again with `confirm: true`. Approve that second call only after checking the target. Fleet-wide blocks (`WAZUH_ALLOW_FLEET_AR`) and actions against the Manager (`WAZUH_ALLOW_MANAGER_AR`) stay refused unless the operator enables them. See [Active response](api/active-response.md#safety-controls).
 
 ## Other authentication modes
 
@@ -277,7 +277,7 @@ with httpx.Client(base_url=BASE) as client:
 
 Do not send an `Origin` header from scripts unless it is listed in `ALLOWED_ORIGINS`; a local test with `Origin: http://localhost` returned `403 {"detail":"Origin not allowed: http://localhost"}`.
 
-Read-only tokens see 62 tools; tokens with `wazuh:write` see all 76 (plus `lookup_threat_intel` when `WAZUH_THREAT_INTEL=true`, `save_sigma_rule` when `WAZUH_SIGMA_STAGING_DIR` is set, `export_wazuh_alerts` when `WAZUH_EXPORT_DIR` is set, and `list_wazuh_clusters` in [multi-cluster](MULTI_CLUSTER.md) mode).
+Read-only tokens see 62 tools; tokens with `wazuh:write` see all 76 (plus `lookup_threat_intel` when `WAZUH_THREAT_INTEL=true`, `save_sigma_rule` when `WAZUH_SIGMA_STAGING_DIR` is set, `export_wazuh_alerts` when `WAZUH_EXPORT_DIR` is set, `export_stix_indicators` when `WAZUH_STIX_IDENTITY_NAME` is set as well, and `list_wazuh_clusters` in [multi-cluster](MULTI_CLUSTER.md) mode).
 
 ---
 

@@ -63,6 +63,7 @@ TOOLSETS: Dict[str, FrozenSet[str]] = {
             "draft_sigma_rule",
             "test_sigma_rule",
             "save_sigma_rule",
+            "export_stix_indicators",
             "check_ioc_reputation",
             "perform_risk_assessment",
             "get_top_security_threats",
@@ -145,7 +146,7 @@ REVERSAL_TOOLS: FrozenSet[str] = frozenset(
 )
 
 # Write tools that only add a file on the server and change nothing in Wazuh.
-ADDITIVE_TOOLS: FrozenSet[str] = frozenset({"save_sigma_rule", "export_wazuh_alerts"})
+ADDITIVE_TOOLS: FrozenSet[str] = frozenset({"save_sigma_rule", "export_wazuh_alerts", "export_stix_indicators"})
 
 # Tools whose results depend on systems outside the Wazuh deployment.
 OPEN_WORLD_TOOLS: FrozenSet[str] = frozenset({"search_external_context", "lookup_threat_intel"})

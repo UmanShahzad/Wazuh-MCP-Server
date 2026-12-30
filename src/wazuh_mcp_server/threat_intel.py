@@ -144,16 +144,18 @@ VERDICT_ORDER = ("malicious", "suspicious", "no_detections")
 
 _NUMERIC_LABEL = re.compile(r"0x[0-9a-f]*|[0-9]+")
 _NAT64 = ipaddress.ip_network("64:ff9b::/96")
+# IPv4-compatible (::a.b.c.d) and IPv4-translated (::ffff:0:a.b.c.d): deprecated, still parsed
+_LOW32 = (_NAT64, ipaddress.ip_network("::/96"), ipaddress.ip_network("::ffff:0:0:0/96"))
 
 
 def _embedded_ipv4(ip) -> List[ipaddress.IPv4Address]:
-    """The IPv4 addresses an IPv6 address stands for: mapped, NAT64, 6to4 and Teredo forms."""
+    """The IPv4 addresses an IPv6 address stands for: mapped, compatible, translated, NAT64, 6to4, Teredo."""
     if ip.version != 6:
         return []
     found = [ip.ipv4_mapped, ip.sixtofour]
     if ip.teredo:
         found.extend(ip.teredo)
-    if ip in _NAT64:
+    if any(ip in network for network in _LOW32):
         found.append(ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF))
     return [a for a in found if a is not None]
 
