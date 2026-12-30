@@ -675,7 +675,7 @@ Validates a Sigma rule, converts its detection to an Indexer query for this depl
 
 ### Result
 
-- `valid`, with `errors` when it is not. An invalid rule is neither converted nor run.
+- `valid`, with `errors` when it is not. An invalid rule is neither converted nor run. Wildcards, `contains`, `startswith`, `endswith` and `re` on an `ip` field are errors: use one address, or a network with `|cidr`.
 - `warnings`: fields that exist in no index searched (that part of the rule cannot match), approximations on text fields, slow patterns, selections the condition does not use.
 - `index`, `fields` and `query`: what would be searched and the query DSL.
 - `run`: `matches`, `agents_with_matches`, the top agents, a timeline and `examples` showing the rule's fields in each match.

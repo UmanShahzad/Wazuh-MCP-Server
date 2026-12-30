@@ -52,6 +52,8 @@ KNOWN_KEYS = frozenset(
 )
 LOG_FIELD = {4: "full_log", 5: "message"}
 TEXT_TYPES = frozenset({"text", "match_only_text"})
+# The types that take case_insensitive. An ip, date or numeric field refuses a query that has it
+STRING_TYPES = TEXT_TYPES | {"keyword", "constant_keyword", "wildcard", "flat_object"}
 SAMPLE_ALERTS = 200
 DRAFT_FIELDS = 8
 DRAFT_FEW_VALUES = 5
@@ -240,6 +242,10 @@ def _plain(parts: List[Tuple[str, str]]) -> str:
     return "".join(text for kind, text in parts if kind == "text")
 
 
+def _no_pattern_on_ip(name: str, what: str) -> SigmaError:
+    return SigmaError(f"{name}: {what} cannot be used on an ip field; match an address, or a network with {name}|cidr")
+
+
 def _octet_prefix(network: ipaddress.IPv4Network) -> Optional[str]:
     """10.1.0.0/16 -> "10.1."; None when the prefix does not end on an octet."""
     if network.prefixlen % 8:
@@ -290,6 +296,9 @@ class _Build:
             return self.leaf({"range": {name: {compare[0]: value}}})
         if "cidr" in modifiers:
             return self.leaf(self.cidr(name, value, types))
+        patterns = [m for m in modifiers if m in ("contains", "startswith", "endswith", "re")]
+        if patterns and "ip" in types:
+            raise _no_pattern_on_ip(name, patterns[0])
         if "re" in modifiers:
             if not isinstance(value, str) or not value or len(value) > MAX_REGEX_CHARS:
                 raise SigmaError(f"{name}|re takes a pattern of at most {MAX_REGEX_CHARS} characters")
@@ -324,11 +333,13 @@ class _Build:
             parts = [("wild", "*"), *parts]
         wild = [kind == "wild" for kind, _ in parts]
         if not any(wild):
-            if value == "":
-                return self.leaf({"term": {name: ""}})
+            if value == "" or not types <= STRING_TYPES:
+                return self.leaf({"term": {name: _plain(parts)}})
             return self.leaf({"term": {name: {"value": _plain(parts), "case_insensitive": True}}})
         if not any(kind == "text" for kind, _ in parts):
             return self.leaf({"exists": {"field": name}})
+        if "ip" in types:
+            raise _no_pattern_on_ip(name, "wildcards")
         if wild.count(True) == 1 and wild[-1] and parts[-1][1] == "*":
             return self.leaf({"prefix": {name: {"value": _plain(parts), "case_insensitive": True}}})
         if wild[0]:
