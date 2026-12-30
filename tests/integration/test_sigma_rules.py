@@ -569,6 +569,32 @@ class TestDraft:
         assert any("looser than a constant match" in note for note in data["notes"])
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("fields", [None, ["data.path"]])
+    @pytest.mark.parametrize(
+        "value", [r"\\fs01\share\tool.exe", "/index.php?id=1", "100*", r"C:\Windows\cmd.exe", r"C:\temp\*"]
+    )
+    async def test_a_drafted_value_matches_itself(self, value, fields):
+        alerts = [_alert(1, path=value), _alert(2, path=value)]
+        data = (await sr.draft_rule(_Client(_Indexer(alerts)), "5710", "now-24h", fields=fields))["data"]
+        selection = yaml.safe_load(data["rule"])["detection"]["selection"]
+        assert _one("data.path", selection["data.path"]) == _term("data.path", value)
+        assert data["fields"]["constant"]["data.path"] == value  # what the alerts held, not the rule's spelling
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("fields", [None, ["data.path"]])
+    async def test_a_drafted_value_list_matches_its_values_in_their_own_order(self, fields):
+        values = ["/a?id=1", "/aB", r"\\fs01\share\tool.exe"]  # sorted as they are; escaped, /aB would come first
+        alerts = [
+            _alert(n, srcuser="admin" if n % 2 else "oracle", proto=f"p{n % 3}", path=values[n % 3])
+            for n in range(1, 7)
+        ]
+        data = (await sr.draft_rule(_Client(_Indexer(alerts)), "5710", "now-24h", fields=fields))["data"]
+        selection = yaml.safe_load(data["rule"])["detection"]["selection"]
+        query = _one("data.path", selection["data.path"])
+        assert query["bool"]["should"] == [_term("data.path", v) for v in values]
+        assert {seen["value"] for seen in data["fields"]["varying"]["data.path"]} == set(values)
+
+    @pytest.mark.asyncio
     async def test_no_alerts_or_nothing_shared_gives_no_rule(self):
         data = (await sr.draft_rule(_Client(_Indexer([])), "5710", "now-24h"))["data"]
         assert data["rule"] is None and "No alert" in data["note"]

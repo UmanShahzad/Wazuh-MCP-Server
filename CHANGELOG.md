@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `run_compliance_check` and `get_iso27001_dashboard` counted SCA checks that do not apply to a host as not passed, so a policy Wazuh scores 100 could show as 50 and fail. Both now score applicable checks only (passed + failed), like Wazuh and `get_sca_policy_checks`.
 - On Wazuh 5.x with the Manager unreachable, `get_entity_timeline`, `get_attack_chains` and `check_index_schema` looked for 4.x indices and reported no data or missing indices. They now read the layout from the Indexer, like the alert tools.
 - A cancelled request raised `UnboundLocalError` in the monitoring middleware instead of passing the cancellation on. It is now counted with status `499` in the request metrics.
+- `draft_sigma_rule` copied `\`, `*` and `?` from alert values into the rule as they were, although they are special in Sigma. A draft with a UNC path did not match the alerts it was made from, and one with `*` or `?` could match more. The values are now escaped (#249).
 
 ## [5.3.0] - 2026-12-19
 

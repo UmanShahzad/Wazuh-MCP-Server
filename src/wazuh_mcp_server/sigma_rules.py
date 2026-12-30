@@ -794,6 +794,11 @@ def _flatten(document: Dict[str, Any], prefix: str = "") -> Dict[str, Any]:
     return flat
 
 
+def _literal(value: Any) -> Any:
+    """An alert value as a Sigma value that matches exactly it: \\, * and ? are special in a rule."""
+    return re.sub(r"([\\*?])", r"\\\1", value) if isinstance(value, str) else value
+
+
 def _draftable(major: int, name: str, value: Any) -> bool:
     if name in DRAFT_SKIP_EXACT[major] or name.startswith(DRAFT_SKIP[major]):
         return False
@@ -878,9 +883,9 @@ async def draft_rule(
     if fields:
         for name in fields:
             if name in constant:
-                selection[name] = constant[name]
+                selection[name] = _literal(constant[name])
             elif name in varying:
-                selection[name] = sorted(varying[name], key=str)
+                selection[name] = [_literal(v) for v in sorted(varying[name], key=str)]
             else:
                 notes.append(
                     f"{name} left out: it is missing from some alerts, has more than 20 values, or is not a field a rule should match on"
@@ -891,7 +896,7 @@ async def draft_rule(
                 "Drafted from a single alert: every field looks constant. Widen the window or treat each field as a guess."
             )
         for name in sorted(constant, key=lambda n: (n.count("."), n))[:DRAFT_FIELDS]:
-            selection[name] = constant[name]
+            selection[name] = _literal(constant[name])
         if len(constant) > DRAFT_FIELDS:
             notes.append(
                 f"{len(constant)} fields were constant; the draft uses {DRAFT_FIELDS}. Pass fields to choose others."
@@ -903,7 +908,7 @@ async def draft_rule(
                 key=lambda n: (len(varying[n]), n),
             )
             for name in few[:DRAFT_FIELDS]:
-                selection[name] = sorted(varying[name], key=str)
+                selection[name] = [_literal(v) for v in sorted(varying[name], key=str)]
             if selection:
                 notes.append(
                     "No field had one value in every alert, so the selection lists the values of the fields that "

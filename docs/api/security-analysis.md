@@ -638,7 +638,7 @@ Reads the alerts one Wazuh rule produced in a window (up to 200, newest first) a
 
 ### Result
 
-- `rule`: the draft as YAML, or `null` when there is no alert or nothing in common. It has `status: experimental`, a `level` taken from the highest alert level seen, ATT&CK tags from the alerts, and an `id` derived from its content, so the same alerts give the same rule.
+- `rule`: the draft as YAML, or `null` when there is no alert or nothing in common. It has `status: experimental`, a `level` taken from the highest alert level seen, ATT&CK tags from the alerts, and an `id` derived from its content, so the same alerts give the same rule. `\`, `*` and `?` in alert values are escaped with a backslash, because they are special in Sigma.
 - `based_on`: the rule, window, total alerts and how many were sampled.
 - `fields.constant`: every field with one value in all sampled alerts. `fields.varying`: fields present in all of them with 2 to 20 values, with counts. Use these to choose `fields` on a second call.
 - `notes`: what was left out and why.
