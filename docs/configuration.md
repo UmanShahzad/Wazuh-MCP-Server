@@ -270,7 +270,7 @@ With `REDIS_URL` set, the server starts even if Redis is unreachable. While Redi
 How tool exposure works:
 
 - **Hidden tools** are removed from `tools/list`. A `tools/call` for one returns an `isError` result: `Tool '<name>' is disabled on this server`. Scope filtering still applies to the tools that remain.
-- **Catalogue size:** the full catalogue of 76 tools is about 60 KB of JSON (about 1 KB more each with `lookup_threat_intel` and `lookup_credential_exposure`) and is sent to the model with every request. Trimming it helps small local models most; see [Local LLMs](LOCAL_LLM.md).
+- **Catalogue size:** the full catalogue of 77 tools is about 64 KB of JSON (about 1 KB more each with `lookup_threat_intel` and `lookup_credential_exposure`) and is sent to the model with every request. Trimming it helps small local models most; see [Local LLMs](LOCAL_LLM.md).
 - **External traffic:** `web_search` (`search_external_context`) and `threat_intel` (`lookup_threat_intel`, listed only when `WAZUH_THREAT_INTEL=true`, and `lookup_credential_exposure`, listed only when `WAZUH_EXPOSURE_LOOKUP=true`) are the toolsets that send data outside your network. Vulnerability intelligence downloads two public feeds but sends nothing. Drop them for air-gapped deployments.
 - **Annotations and schemas:** every tool carries MCP tool annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) and a closed input schema (`additionalProperties: false`). Annotations are hints for clients; the server still enforces authorization by scope.
 
@@ -522,7 +522,7 @@ Variables not listed on this page are not read by the server. In particular, `VE
 
 | Scope | Tools | Covers |
 |-------|-------|--------|
-| `wazuh:read` | 62 (up to 64: threat intel, triage history) | Alerts, agents, vulnerabilities, analysis, compliance, system monitoring, and the `wazuh_check_*` verification tools |
+| `wazuh:read` | 63 (up to 65: threat intel, triage history) | Alerts, agents, vulnerabilities, analysis, compliance, system monitoring, and the `wazuh_check_*` verification tools |
 | `wazuh:write` | 14 (up to 18) | Active response (block, isolate, kill, disable user, quarantine, restart, generic command) and the matching rollback tools. Also `save_sigma_rule`, `export_wazuh_alerts` and `export_stix_indicators`, each listed only when configured, and `record_triage_verdict` with `WAZUH_TRIAGE_STORE` |
 
 - **Fail-closed:** a token without a scope claim is read-only.

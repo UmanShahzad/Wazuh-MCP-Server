@@ -6,6 +6,7 @@ Tools in the `analysis` toolset, plus the three that send data outside the Wazuh
 |------|---------|---------|-------------|
 | [`analyze_security_threat`](#analyze_security_threat) | `analysis` | Alerts that mention an indicator | Indexer |
 | [`get_entity_timeline`](#get_entity_timeline) | `analysis` | Everything about one IP, agent or user in time order, with summaries | Indexer (+ Manager API for agents) |
+| [`get_targeted_accounts`](#get_targeted_accounts) | `analysis` | Accounts under login attack: failures per account, their sources, and whether a login then succeeded | Indexer |
 | [`get_attack_chains`](#get_attack_chains) | `analysis` | Agents, IPs or users ranked by how far their alerts reach along the ATT&CK tactics | Indexer |
 | [`get_alert_trends`](#get_alert_trends) | `analysis` | Alert volume: timeline, comparison with the window before, baseline and weekday by hour heatmap | Indexer |
 | [`get_alert_geo_distribution`](#get_alert_geo_distribution) | `analysis` | Source countries of alerts, and the cities, IPs and rules of one country | Indexer |
@@ -300,6 +301,108 @@ Attack Chains:
 `001` went from Credential Access through Privilege Escalation and Stealth to Command and Control; two of those steps move further along the matrix. The second entity found, which had Command and Control, Stealth and Credential Access in that order and only level-3 alerts, scored 14.
 
 ---
+
+## get_targeted_accounts
+
+Groups every authentication failure in a window by the account it was aimed at, and puts next to each account what an analyst asks next: how many sources, which ones, on which hosts, and whether the same account then logged in. Use it to turn a flood of failed-login alerts into a short list. For the events of one account in order, follow up with [`get_entity_timeline`](#get_entity_timeline).
+
+- **Scope:** `wazuh:read`
+- **Data source:** Indexer, `wazuh-alerts-*` (4.x) or `wazuh-findings-v5*` (5.x). Two aggregations, no documents fetched: failures by account and by source, then successes for the accounts found.
+- **What counts as a failure:** alerts in the rule groups `authentication_failed`, `authentication_failures`, `invalid_login` or `win_authentication_failed`. **A success:** `authentication_success`. On 5.x the same names are looked for in `wazuh.rule.tags` and `wazuh.rule.category`, together with `event.category: authentication` and `event.outcome`.
+- **Where the account is read from:** 4.x `data.dstuser`, `data.srcuser`, `data.win.eventdata.targetUserName`; 5.x `user.name`, `user.target.name`, `source.user.name`, `destination.user.name`. **The source:** 4.x `data.srcip`, `data.win.eventdata.ipAddress`; 5.x `source.ip`, `client.ip`.
+
+### Parameters
+
+| Name | Type | Required | Constraints |
+|------|------|----------|-------------|
+| `time_range` | string | no | `1h`, `6h`, `12h`, `24h` (default), `7d`, `30d`. Ignored when `start` is given |
+| `start`, `end` | string | no | ISO 8601 or date math. `end` defaults to now |
+| `agent_id` | string | no | Only logins on this agent |
+| `min_failures` | integer | no | 1 to 100,000. Default 5. Accounts with fewer failure alerts are left out |
+| `only_with_success` | boolean | no | Only accounts that also logged in successfully in the window |
+| `include_machine_accounts` | boolean | no | Include Windows computer accounts (names ending in `$`). Default false |
+| `limit` | integer | no | 1 to 100. Default 20 |
+
+### Result
+
+Each account has an `assessment`, and accounts are ordered by it, then by failures:
+
+| `assessment` | Meaning |
+|--------------|---------|
+| `success_from_failing_source` | The account logged in from an address that also failed against it in the window. `success_sources_that_also_failed` lists the addresses |
+| `success_after_failures` | The account logged in after its first failure in the window, from another address or one not among the most active |
+| `failures_only` | No successful login for the account in the window, or only before the first failure |
+
+`top_sources` at the end ranks source IPs by the number of distinct accounts they failed against. One address against many accounts is password spraying; many addresses against one account is a distributed guess, and shows as a high `sources` on that account.
+
+### Reading it
+
+- **A ranking, not a verdict.** A person who mistypes a password and then gets it right is `success_from_failing_source` too. Look at the number of failures, the sources and the hosts.
+- **Counts are alerts, not attempts.** A rule that fires once for eight failures counts once.
+- **Lower bounds.** An alert that names the account in two fields is counted once, by the larger of the two counts. `sources` adds the distinct addresses of the two source fields.
+- **Addresses are compared over the most active ones**: the top 10 failing sources and the top 20 successful sources of each account. An address can be missed, not invented.
+- **Candidates.** The 5 × `limit` accounts (at least 50, at most 500) with the most failures per field are examined. When that cap is reached the result has `candidates_examined` and says so.
+- Accounts with an empty name or `-` are left out. So are names ending in `$` unless `include_machine_accounts` is set.
+- It only sees what Wazuh alerted on. A source that never produced an authentication alert, or a decoder that does not extract the user, is not here.
+
+### Example
+
+```json
+{ "name": "get_targeted_accounts", "arguments": { "time_range": "24h", "limit": 2 } }
+```
+
+```json
+{
+  "data": {
+    "window": { "start": "now-24h", "end": "now" },
+    "wazuh_major_version": 4,
+    "failed_logins": 1005,
+    "min_failures": 5,
+    "accounts_found": 3,
+    "accounts_with_success": 2,
+    "accounts": [
+      {
+        "user": "alice",
+        "assessment": "success_from_failing_source",
+        "failures": 40,
+        "first_failure": "2026-12-30T09:00:00.000Z",
+        "last_failure": "2026-12-30T09:30:00.000Z",
+        "sources": 1,
+        "top_sources": [{ "ip": "45.155.205.7", "failures": 40 }],
+        "agents": ["web01"],
+        "agent_count": 1,
+        "successes": 1,
+        "first_success": "2026-12-30T09:31:00.000Z",
+        "last_success": "2026-12-30T09:31:00.000Z",
+        "success_sources": [{ "ip": "45.155.205.7", "logins": 1 }],
+        "success_agents": ["web01"],
+        "success_sources_that_also_failed": ["45.155.205.7"]
+      },
+      {
+        "user": "svc-backup",
+        "assessment": "success_after_failures",
+        "failures": 12,
+        "first_failure": "2026-12-30T10:00:00.000Z",
+        "last_failure": "2026-12-30T10:05:00.000Z",
+        "sources": 1,
+        "top_sources": [{ "ip": "45.155.205.9", "failures": 12 }],
+        "agents": ["web01"],
+        "agent_count": 1,
+        "successes": 4,
+        "first_success": "2026-12-30T00:30:00.000Z",
+        "last_success": "2026-12-30T12:00:00.000Z",
+        "success_sources": [{ "ip": "45.155.205.50", "logins": 4 }],
+        "success_agents": ["web01"]
+      }
+    ],
+    "top_sources": [
+      { "ip": "45.155.205.7", "failures": 640, "accounts": 2 },
+      { "ip": "45.155.205.9", "failures": 15, "accounts": 2 }
+    ],
+    "note": "A ranking for review, not a verdict. ..."
+  }
+}
+```
 
 ## get_alert_trends
 

@@ -2,7 +2,7 @@
 
 ## Upgrading to the next release (unreleased, on `main`)
 
-No configuration changes are required: a 5.4.0 configuration starts unchanged, and the tool list is the same.
+No configuration changes are required: a 5.4.0 configuration starts unchanged, and one read tool is added.
 
 **Optional: triage verdicts.** `WAZUH_TRIAGE_STORE=indexer` lists two new tools in a new `cases` toolset, `get_triage_history` (`wazuh:read`) and `record_triage_verdict` (`wazuh:write`), and makes the server keep records of its own in the index `wazuh-mcp-triage` on the Wazuh Indexer. Before setting it, give the server's Indexer account the `read`, `index` and `create_index` action groups on that index and the cluster permission `indices:data/write/bulk`; see [configuration](docs/configuration.md#triage-verdicts). If you set `WAZUH_TOOLSETS`, add `cases` to it.
 
@@ -11,6 +11,8 @@ No configuration changes are required: a 5.4.0 configuration starts unchanged, a
 **Credential exposure lookups, off by default.** `lookup_credential_exposure` (`threat_intel` toolset, `wazuh:read`) is listed only when `WAZUH_EXPOSURE_LOOKUP=true`. Its settings are all optional: `WAZUH_EXPOSURE_LOOKUP`, `WAZUH_EXPOSURE_DOMAINS`, `HIBP_API_KEY`, `HIBP_STEALER_LOGS` and `WAZUH_EXPOSURE_CACHE_HOURS`. With `WAZUH_EXPOSURE_LOOKUP=true`, a missing domain list or key stops startup, and `WAZUH_MASK_OUTPUT=internal` also masks the domains in `WAZUH_EXPOSURE_DOMAINS`. Read [the notes on what is sent](docs/configuration.md#credential-exposure-lookups) before turning it on.
 
 **New settings**, both optional: `WAZUH_STIX_IDENTITY_NAME` and `WAZUH_STIX_IDENTITY_CLASS` (default `organization`).
+
+**One more read tool**, `get_targeted_accounts`, in the `analysis` toolset. It needs `WAZUH_INDEXER_HOST` and nothing new in the Indexer account: it reads the alert indices the other analysis tools read. The catalogue is 77 tools.
 
 ## Upgrading to 5.4.0
 

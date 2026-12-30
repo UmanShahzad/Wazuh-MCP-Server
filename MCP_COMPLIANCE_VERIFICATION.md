@@ -127,7 +127,7 @@ in-flight calls are not interrupted).
 
 | List | Count |
 |---|---|
-| Tools | 76 with a write-scoped token (62 read, 14 write); 62 with a read-only token. `WAZUH_THREAT_INTEL=true` adds `lookup_threat_intel` and `WAZUH_EXPOSURE_LOOKUP=true` adds `lookup_credential_exposure` (both read); `WAZUH_SIGMA_STAGING_DIR` adds `save_sigma_rule`, `WAZUH_EXPORT_DIR` adds `export_wazuh_alerts`, and `WAZUH_EXPORT_DIR` with `WAZUH_STIX_IDENTITY_NAME` adds `export_stix_indicators` (all write); `WAZUH_TRIAGE_STORE` adds `get_triage_history` (read) and `record_triage_verdict` (write); a clusters file adds `list_wazuh_clusters`. `WAZUH_TOOLSETS`/`WAZUH_DISABLED_TOOLS` reduce the list. |
+| Tools | 77 with a write-scoped token (63 read, 14 write); 63 with a read-only token. `WAZUH_THREAT_INTEL=true` adds `lookup_threat_intel` and `WAZUH_EXPOSURE_LOOKUP=true` adds `lookup_credential_exposure` (both read); `WAZUH_SIGMA_STAGING_DIR` adds `save_sigma_rule`, `WAZUH_EXPORT_DIR` adds `export_wazuh_alerts`, and `WAZUH_EXPORT_DIR` with `WAZUH_STIX_IDENTITY_NAME` adds `export_stix_indicators` (all write); `WAZUH_TRIAGE_STORE` adds `get_triage_history` (read) and `record_triage_verdict` (write); a clusters file adds `list_wazuh_clusters`. `WAZUH_TOOLSETS`/`WAZUH_DISABLED_TOOLS` reduce the list. |
 | Prompts | 10 |
 | Resources | 7 (`wazuh://manager/info`, `wazuh://agents/summary`, `wazuh://alerts/recent`, `wazuh://cluster/status`, `wazuh://rules/summary`, `wazuh://vulnerabilities/critical`, `wazuh://guide/analysis-rules` as `text/markdown`) |
 | Resource templates | 3 (`wazuh://agents/{agent_id}/info`, `.../alerts`, `.../vulnerabilities`) |
