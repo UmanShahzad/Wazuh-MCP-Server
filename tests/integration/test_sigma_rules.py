@@ -182,6 +182,47 @@ class TestValues:
         assert _one("source.ip|cidr", "45.155.204.0/23", 5, caps) == {"term": {"source.ip": "45.155.204.0/23"}}
         assert _one("source.ip|cidr", "2001:db8::/32", 5, caps) == {"term": {"source.ip": "2001:db8::/32"}}
 
+    @pytest.mark.parametrize("types", [("ip",), ("ip", "keyword"), ("ip", "unmapped"), ("date",), ("long",)])
+    def test_equality_is_exact_when_a_known_type_is_not_a_string_type(self, types):
+        caps = {"f": {t: {} for t in types}}
+        assert _one("f", "203.0.113.9", 5, caps) == {"term": {"f": "203.0.113.9"}}
+
+    @pytest.mark.parametrize(
+        "types",
+        [
+            ("keyword",),
+            ("keyword", "unmapped"),
+            ("keyword", "text"),
+            ("constant_keyword",),
+            ("wildcard",),
+            ("flat_object",),
+            (),
+        ],
+    )
+    def test_equality_on_string_fields_stays_case_insensitive(self, types):
+        caps = {"f": {t: {} for t in types}}
+        assert _one("f", "Admin", 5, caps) == _term("f", "Admin")
+
+    @pytest.mark.parametrize("types", [("ip",), ("ip", "keyword")])
+    @pytest.mark.parametrize(
+        "line,value",
+        [
+            ("source.ip|contains", "203.0"),
+            ("source.ip|startswith", "203.0."),
+            ("source.ip|endswith", ".9"),
+            ("source.ip|re", "203\\..*"),
+            ("source.ip", "203.0.113.*"),
+        ],
+    )
+    def test_a_pattern_on_an_ip_field_is_an_error_that_names_cidr(self, line, value, types):
+        with pytest.raises(sr.SigmaError, match=r"network with source\.ip\|cidr"):
+            _one(line, value, 5, {"source.ip": {t: {} for t in types}})
+
+    def test_any_value_of_an_ip_field_and_unknown_types_are_left_alone(self):
+        assert _one("source.ip", "*", 5, {"source.ip": {"ip": {}}}) == {"exists": {"field": "source.ip"}}
+        prefix = {"prefix": {"source.ip": {"value": "203.0.", "case_insensitive": True}}}
+        assert _one("source.ip|startswith", "203.0.", 5) == prefix  # _field_caps could not be read
+
     def test_an_analysed_field_is_searched_as_a_phrase(self):
         caps = {"rule.description": {"text": {}}}
         query, _, warnings = _query(
@@ -403,6 +444,19 @@ class TestCheck:
         assert index == data["index"] == "wazuh-events-v5*" and "must_not" not in body["query"]["bool"]
 
     @pytest.mark.asyncio
+    async def test_an_address_is_searched_and_monitored_without_case_insensitive_on_5x(self):
+        caps = {"source.ip": {"ip": {}}, "message": {"match_only_text": {}}}
+        text = _text({"s": {"source.ip": "203.0.113.9"}, "condition": "s"})
+        indexer = _Indexer([], caps, ["x"])
+        client = _Client(indexer, v5=True)
+        data = (await sr.check_rule(client, text, start="now-1h", monitor_minutes=5))["data"]
+        exact = {"term": {"source.ip": "203.0.113.9"}}
+        assert data["valid"] and data["warnings"] == [] and data["query"] == exact
+        assert indexer.searches[0][1]["query"]["bool"]["must"][0]["bool"]["filter"][1] == exact
+        search = data["monitor"]["inputs"][0]["search"]
+        assert search["query"]["query"]["bool"]["filter"][1] == exact
+
+    @pytest.mark.asyncio
     async def test_events_need_5x(self):
         with pytest.raises(ValueError, match="needs Wazuh 5.x"):
             await sr.check_rule(_Client(_Indexer(caps=CAPS4)), GOOD, source="events")
@@ -513,6 +567,32 @@ class TestDraft:
         selection = yaml.safe_load(data["rule"])["detection"]["selection"]
         assert selection == {"data.srcuser": ["admin", "oracle"], "data.proto": ["p0", "p1", "p2"]}
         assert any("looser than a constant match" in note for note in data["notes"])
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("fields", [None, ["data.path"]])
+    @pytest.mark.parametrize(
+        "value", [r"\\fs01\share\tool.exe", "/index.php?id=1", "100*", r"C:\Windows\cmd.exe", r"C:\temp\*"]
+    )
+    async def test_a_drafted_value_matches_itself(self, value, fields):
+        alerts = [_alert(1, path=value), _alert(2, path=value)]
+        data = (await sr.draft_rule(_Client(_Indexer(alerts)), "5710", "now-24h", fields=fields))["data"]
+        selection = yaml.safe_load(data["rule"])["detection"]["selection"]
+        assert _one("data.path", selection["data.path"]) == _term("data.path", value)
+        assert data["fields"]["constant"]["data.path"] == value  # what the alerts held, not the rule's spelling
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("fields", [None, ["data.path"]])
+    async def test_a_drafted_value_list_matches_its_values_in_their_own_order(self, fields):
+        values = ["/a?id=1", "/aB", r"\\fs01\share\tool.exe"]  # sorted as they are; escaped, /aB would come first
+        alerts = [
+            _alert(n, srcuser="admin" if n % 2 else "oracle", proto=f"p{n % 3}", path=values[n % 3])
+            for n in range(1, 7)
+        ]
+        data = (await sr.draft_rule(_Client(_Indexer(alerts)), "5710", "now-24h", fields=fields))["data"]
+        selection = yaml.safe_load(data["rule"])["detection"]["selection"]
+        query = _one("data.path", selection["data.path"])
+        assert query["bool"]["should"] == [_term("data.path", v) for v in values]
+        assert {seen["value"] for seen in data["fields"]["varying"]["data.path"]} == set(values)
 
     @pytest.mark.asyncio
     async def test_no_alerts_or_nothing_shared_gives_no_rule(self):

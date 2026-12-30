@@ -2076,7 +2076,11 @@ class WazuhClient:
         if self._indexer_client:
             try:
                 threats = await self.get_top_security_threats(limit=5, time_range=tr)
-                report["sections"]["top_threats"] = threats.get("data", {}).get("threats", [])
+                threats_data = threats.get("data", {})
+                report["sections"]["top_threats"] = threats_data.get("threats", [])
+                if threats_data.get("truncated"):
+                    analyzed, total = threats_data.get("total_alerts_analyzed"), threats_data.get("total_alerts")
+                    _missing("top_threats", f"ranked on the newest {analyzed} of {total} alerts")
             except Exception as e:
                 # Not [], which reads as "no threats"
                 report["sections"]["top_threats"] = {"error": str(e)}

@@ -397,13 +397,14 @@ With `WAZUH_VULN_INTEL=true` the server downloads both feeds whole and looks CVE
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `WAZUH_THREAT_INTEL` | `false` | Lists `lookup_threat_intel` and allows lookups |
-| `WAZUH_THREAT_INTEL_PROVIDERS` | `virustotal` | Comma-separated: `virustotal`, `abuseipdb`, `greynoise`, `otx`, `netapi`, `threatfox`, `urlhaus`, `crowdsec`, `misp`. The tool asks all of them unless the caller names a subset |
+| `WAZUH_THREAT_INTEL_PROVIDERS` | `virustotal` | Comma-separated: `virustotal`, `abuseipdb`, `greynoise`, `otx`, `netapi`, `threatfox`, `urlhaus`, `crowdsec`, `internetdata`, `misp`. The tool asks all of them unless the caller names a subset |
 | `VIRUSTOTAL_API_KEY` | *(none)* | Required when `virustotal` is listed |
 | `ABUSEIPDB_API_KEY` | *(none)* | Required when `abuseipdb` is listed |
 | `GREYNOISE_API_KEY` | *(none)* | Optional; without it the Community API allows only a few lookups a day |
 | `OTX_API_KEY` | *(none)* | Optional; sent when set |
 | `ABUSECH_AUTH_KEY` | *(none)* | Required when `threatfox` or `urlhaus` is listed. abuse.ch issues one Auth-Key for all its platforms |
 | `CROWDSEC_CTI_API_KEY` | *(none)* | Required when `crowdsec` is listed |
+| `INTERNETDATA_API_KEY` | *(none)* | Optional; a key gives the lookups a monthly quota of their own, and a paid plan's adds the city, company, abuse contact, and VPN, proxy and hosting flags |
 | `MISP_URL` | *(none)* | Required when `misp` is listed: the base URL of your MISP, `https://` only, e.g. `https://misp.example.org` |
 | `MISP_API_KEY` | *(none)* | Required when `misp` is listed: an auth key of a MISP user. A read-only role is enough |
 | `MISP_VERIFY_SSL` | `true` | *Strict.* `false` skips certificate verification for MISP only, for an instance with a self-signed certificate |

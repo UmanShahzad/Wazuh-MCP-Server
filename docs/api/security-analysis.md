@@ -19,7 +19,7 @@ Tools in the `analysis` toolset, plus the two that send data outside the Wazuh d
 | [`get_top_security_threats`](#get_top_security_threats) | `analysis` | Rules ranked by severity, volume and spread | Indexer |
 | [`generate_security_report`](#generate_security_report) | `analysis` | Multi-section report for a daily, weekly, monthly or incident window | Manager API + Indexer |
 | [`search_external_context`](#search_external_context) | `web_search` | Web search results for an indicator or topic | You.com Search API |
-| [`lookup_threat_intel`](#lookup_threat_intel) | `threat_intel` | What external threat-intel services know about an indicator (opt-in) | VirusTotal, AbuseIPDB, GreyNoise, AlienVault OTX, NetAPI, ThreatFox, URLhaus, CrowdSec, your MISP |
+| [`lookup_threat_intel`](#lookup_threat_intel) | `threat_intel` | What external threat-intel services know about an indicator (opt-in) | VirusTotal, AbuseIPDB, GreyNoise, AlienVault OTX, NetAPI, ThreatFox, URLhaus, CrowdSec, InternetData, your MISP |
 
 On Wazuh 4.x the counting tools on this page leave out the alerts Wazuh raises for its own active responses; see [Active-response alerts are not counted](alerts.md#active-response-alerts-are-not-counted).
 
@@ -638,7 +638,7 @@ Reads the alerts one Wazuh rule produced in a window (up to 200, newest first) a
 
 ### Result
 
-- `rule`: the draft as YAML, or `null` when there is no alert or nothing in common. It has `status: experimental`, a `level` taken from the highest alert level seen, ATT&CK tags from the alerts, and an `id` derived from its content, so the same alerts give the same rule.
+- `rule`: the draft as YAML, or `null` when there is no alert or nothing in common. It has `status: experimental`, a `level` taken from the highest alert level seen, ATT&CK tags from the alerts, and an `id` derived from its content, so the same alerts give the same rule. `\`, `*` and `?` in alert values are escaped with a backslash, because they are special in Sigma.
 - `based_on`: the rule, window, total alerts and how many were sampled.
 - `fields.constant`: every field with one value in all sampled alerts. `fields.varying`: fields present in all of them with 2 to 20 values, with counts. Use these to choose `fields` on a second call.
 - `notes`: what was left out and why.
@@ -675,7 +675,7 @@ Validates a Sigma rule, converts its detection to an Indexer query for this depl
 
 ### Result
 
-- `valid`, with `errors` when it is not. An invalid rule is neither converted nor run.
+- `valid`, with `errors` when it is not. An invalid rule is neither converted nor run. Wildcards, `contains`, `startswith`, `endswith` and `re` on an `ip` field are errors: use one address, or a network with `|cidr`.
 - `warnings`: fields that exist in no index searched (that part of the rule cannot match), approximations on text fields, slow patterns, selections the condition does not use.
 - `index`, `fields` and `query`: what would be searched and the query DSL.
 - `run`: `matches`, `agents_with_matches`, the top agents, a timeline and `examples` showing the rule's fields in each match.
@@ -1042,7 +1042,7 @@ Looks an IP address, domain, file hash or URL up with external threat-intelligen
 
 - **Scope:** `wazuh:read`
 - **Toolset:** `threat_intel`
-- **Data source:** VirusTotal API v3 (default); AbuseIPDB API v2, GreyNoise Community API, AlienVault OTX API v1, the NetAPI compromised check, abuse.ch ThreatFox and URLhaus, the CrowdSec CTI API and your own MISP (`MISP_URL`) when listed in `WAZUH_THREAT_INTEL_PROVIDERS`. The indicator leaves your network, except to MISP.
+- **Data source:** VirusTotal API v3 (default); AbuseIPDB API v2, GreyNoise Community API, AlienVault OTX API v1, the NetAPI compromised check, abuse.ch ThreatFox and URLhaus, the CrowdSec CTI API, the InternetData lookup API and your own MISP (`MISP_URL`) when listed in `WAZUH_THREAT_INTEL_PROVIDERS`. The indicator leaves your network, except to MISP.
 - **Annotations:** `openWorldHint: true`
 
 ### Parameters
@@ -1065,6 +1065,7 @@ Looks an IP address, domain, file hash or URL up with external threat-intelligen
 | `threatfox` | yes (matched with any port) | yes | MD5, SHA-256 (the indicators a sample is tied to) | yes |
 | `urlhaus` | IPv4 only (as a host) | yes (as a host) | MD5, SHA-256 (payloads) | yes |
 | `crowdsec` | yes | no | no | no |
+| `internetdata` | yes | no | no | no |
 | `misp` | yes | yes | yes | yes |
 
 `misp` searches attribute values exactly (`POST /attributes/restSearch`), reads at most 50 attributes and ignores deleted ones.
@@ -1093,7 +1094,10 @@ How provider answers become verdicts:
 | ThreatFox | confidence 75 or more and seen in the last 180 days; a file hash at 75 or more | confidence 50–74, or 75 or more but not seen for 180 days | | confidence below 50; no matching indicator (`not_found`) |
 | URLhaus | a URL serving malware now; a known payload hash | a URL that served malware in the last 90 days; a host with malware URLs online now | | a URL offline for more than 90 days; a host with nothing online; unknown (`not_found`) |
 | CrowdSec | reputation `malicious` | reputation `suspicious` | reputation `safe` (a legitimate service) or `benign` (a known scanner) | reputation `known` or `unknown`; no record (`not_found`) |
+| InternetData | | | | always: it says where an address is and what it is, not what it did. No data (`not_found`) |
 | MISP | at least one attribute flagged for detection (`to_ids`) | | | attributes present as context only; no attribute (`not_found`) |
+
+`internetdata` answers with the network, country and hostname of the address, and `flags`: whether it is a Tor node, a privacy relay or anycast. A paid plan's key adds the city, company and abuse contact, and flags for VPNs, proxies, hosting and more. A flag that is not in `flags` was not checked.
 
 A host in URLhaus is never more than `suspicious`: code hosting, file sharing and CDNs are listed there for single URLs.
 
