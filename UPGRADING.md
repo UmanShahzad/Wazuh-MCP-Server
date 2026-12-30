@@ -1,5 +1,11 @@
 # Upgrading
 
+## Upgrading to the next release (unreleased, on `main`)
+
+No configuration changes are required: a 5.4.0 configuration starts unchanged, and the tool list is the same.
+
+**Optional: triage verdicts.** `WAZUH_TRIAGE_STORE=indexer` lists two new tools in a new `cases` toolset, `get_triage_history` (`wazuh:read`) and `record_triage_verdict` (`wazuh:write`), and makes the server keep records of its own in the index `wazuh-mcp-triage` on the Wazuh Indexer. Before setting it, give the server's Indexer account the `read`, `index` and `create_index` action groups on that index and the cluster permission `indices:data/write/bulk`; see [configuration](docs/configuration.md#triage-verdicts). If you set `WAZUH_TOOLSETS`, add `cases` to it.
+
 ## Upgrading to 5.4.0
 
 No configuration changes are required: a 5.3.0 configuration starts unchanged.

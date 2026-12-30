@@ -546,6 +546,9 @@ class ServerConfig:
             enabled_tools = enabled_tools - {"save_sigma_rule"}
         if not os.getenv("WAZUH_EXPORT_DIR", "").strip():
             enabled_tools = enabled_tools - {"export_wazuh_alerts"}
+        if not os.getenv("WAZUH_TRIAGE_STORE", "").strip():
+            # Nowhere to keep verdicts: the server holds no state of its own until a store is named
+            enabled_tools = enabled_tools - {"record_triage_verdict", "get_triage_history"}
 
         config = cls(
             MCP_HOST=os.getenv("MCP_HOST", "127.0.0.1"),

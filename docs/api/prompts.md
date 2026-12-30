@@ -4,7 +4,7 @@ The server offers ten MCP prompts (`prompts/list`, `prompts/get`) and an analysi
 
 | Prompt | Purpose | Arguments |
 |--------|---------|-----------|
-| `alert_triage` | Context, baseline, related activity and a verdict for an alert | `rule_id`, `agent_id`, `srcip`, `time_range` (all optional) |
+| `alert_triage` | Earlier verdicts when a [triage store](triage.md) is configured, then context, baseline, related activity and a verdict for an alert | `rule_id`, `agent_id`, `srcip`, `time_range` (all optional) |
 | `incident_response` | Scope a suspected compromise on an agent and prepare containment for approval | `agent_id` (required), `indicator` |
 | `brute_force_investigation` | Failed-login bursts, and whether a login then succeeded | `srcip`, `agent_id`, `time_range` |
 | `ioc_investigation` | Where an indicator appears in this Wazuh deployment | `indicator` (required), `indicator_type` |

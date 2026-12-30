@@ -13,7 +13,7 @@ Every environment variable the server reads, with its default, validation and ef
 
 ### Startup validation
 
-Invalid values stop the server at startup: it logs the error and exits with a non-zero status. The checks cover port ranges, positive integers, `ENVIRONMENT`, `AUTH_MODE`, boolean spelling, toolset names, `MAX_MEMORY_MB`, `WAZUH_CA_BUNDLE`, the active-response undo command names, the `OAUTH_IDP_*` settings, `WAZUH_API_VERSION`, the `WAZUH_ATTACK_*` weights, `MCP_STDIO_SCOPES`, the `WAZUH_VULN_*`, `WAZUH_THREAT_INTEL_*` and `WAZUH_MASK_*` settings, `WAZUH_SIGMA_STAGING_DIR` and `WAZUH_EXPORT_DIR` (each must be an existing writable directory), `OPS_ALLOWED_IPS`, a `WAZUH_HOST`/`WAZUH_INDEXER_HOST` that contains a port or path, the clusters file and, in production, `AUTH_SECRET_KEY`. Each table below lists the checks that apply to that variable.
+Invalid values stop the server at startup: it logs the error and exits with a non-zero status. The checks cover port ranges, positive integers, `ENVIRONMENT`, `AUTH_MODE`, boolean spelling, toolset names, `MAX_MEMORY_MB`, `WAZUH_CA_BUNDLE`, the active-response undo command names, the `OAUTH_IDP_*` settings, `WAZUH_API_VERSION`, the `WAZUH_ATTACK_*` weights, `MCP_STDIO_SCOPES`, the `WAZUH_VULN_*`, `WAZUH_THREAT_INTEL_*` and `WAZUH_MASK_*` settings, `WAZUH_SIGMA_STAGING_DIR` and `WAZUH_EXPORT_DIR` (each must be an existing writable directory), the `WAZUH_TRIAGE_*` settings, `OPS_ALLOWED_IPS`, a `WAZUH_HOST`/`WAZUH_INDEXER_HOST` that contains a port or path, the clusters file and, in production, `AUTH_SECRET_KEY`. Each table below lists the checks that apply to that variable.
 
 `WAZUH_HOST`, `WAZUH_USER` and `WAZUH_PASS` must be non-empty: if any is missing, startup fails with `Required Wazuh Manager settings are not set: <names>`. Whether the Manager is reachable and the credentials are valid is not checked at startup; a wrong host or password shows up on the first tool call (see [Troubleshooting](TROUBLESHOOTING.md#tool-calls-fail-with-connection-errors)).
 
@@ -256,7 +256,7 @@ With `REDIS_URL` set, the server starts even if Redis is unreachable. While Redi
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `WAZUH_TOOLSETS` | `all` | Comma-separated toolsets to expose: `alerts`, `agents`, `vulnerabilities`, `analysis`, `web_search`, `threat_intel`, `compliance`, `system`, `response`, or `all`. Unknown names fail startup |
+| `WAZUH_TOOLSETS` | `all` | Comma-separated toolsets to expose: `alerts`, `agents`, `vulnerabilities`, `analysis`, `web_search`, `threat_intel`, `cases`, `compliance`, `system`, `response`, or `all`. Unknown names fail startup |
 | `WAZUH_DISABLED_TOOLS` | *(none)* | Comma-separated tool names to hide, applied after `WAZUH_TOOLSETS`. Unknown names fail startup |
 | `MAX_TOOL_RESPONSE_CHARS` | `1000000` | Maximum characters in one tool result (positive integer). Longer results are cut, with a note asking the caller to narrow the query |
 | `WAZUH_SIGMA_STAGING_DIR` | *(none)* | An absolute path to an existing directory the server can write to. Set, it lists `save_sigma_rule`, which writes Sigma rule drafts there for review and nowhere else. A path that is relative, missing or not writable fails startup |
@@ -271,6 +271,67 @@ How tool exposure works:
 - **Catalogue size:** the full catalogue of 76 tools is about 60 KB of JSON (61 KB with `lookup_threat_intel`) and is sent to the model with every request. Trimming it helps small local models most; see [Local LLMs](LOCAL_LLM.md).
 - **External traffic:** `web_search` (`search_external_context`) and `threat_intel` (`lookup_threat_intel`, listed only when `WAZUH_THREAT_INTEL=true`) are the toolsets that send data outside your network. Vulnerability intelligence downloads two public feeds but sends nothing. Drop them for air-gapped deployments.
 - **Annotations and schemas:** every tool carries MCP tool annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) and a closed input schema (`additionalProperties: false`). Annotations are hints for clients; the server still enforces authorization by scope.
+
+## Triage verdicts
+
+Off by default. With a store configured, [`record_triage_verdict` and `get_triage_history`](api/triage.md) are listed, and the server keeps records of its own for the first time: what an earlier triage concluded about a rule on an agent, source IP or user.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `WAZUH_TRIAGE_STORE` | *(none)* | *Strict.* `indexer` keeps verdicts in an index on the Wazuh Indexer and lists the two tools. It is the only store so far; any other value fails startup, and so does a server with no Indexer configured (`WAZUH_INDEXER_HOST`, or `indexer_host` of a cluster) |
+| `WAZUH_TRIAGE_INDEX` | `wazuh-mcp-triage` | *Strict.* The index. One name of lower-case letters, digits, `-` and `_`, not in a name space Wazuh uses for its own data (`wazuh-alerts`, `wazuh-states`, `wazuh-findings` and so on) |
+| `WAZUH_TRIAGE_MAX_RECORDS` | `100000` | *Strict.* 1 to 10,000,000. `record_triage_verdict` is refused while the index holds this many records |
+| `WAZUH_TRIAGE_RETENTION_DAYS` | `365` | *Strict.* 1 to 3650. `get_triage_history` does not return older records. They stay in the index until you purge them |
+
+**Indexer permissions.** The server's Indexer account needs the `read`, `index` and `create_index` action groups on the index, and the cluster permission `indices:data/write/bulk`: the Indexer handles the writing of one document as a bulk request, which its security plugin authorises at cluster level first and then per index. That permission by itself allows no write to any index. As a role in the Indexer's security plugin:
+
+```json
+PUT _plugins/_security/api/roles/wazuh_mcp_triage
+{
+  "cluster_permissions": ["indices:data/write/bulk"],
+  "index_permissions": [
+    { "index_patterns": ["wazuh-mcp-triage"], "allowed_actions": ["read", "index", "create_index"] }
+  ]
+}
+```
+
+The role has no `delete`: a caller of this server cannot remove or rewrite a record, and neither can the server. `index` does allow overwriting a document by ID at the Indexer's API; the server only ever uses `_create`, which cannot.
+
+**Creating the index yourself.** The server creates it on the first write, with one shard and this mapping. If you would rather not grant `create_index`, create it first and leave that action group out of the role. Use this mapping: on an index created without it the history queries do not work.
+
+```json
+PUT wazuh-mcp-triage
+{
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "schema": { "type": "integer" },
+      "record_id": { "type": "keyword" },
+      "recorded_at": { "type": "date" },
+      "recorded_by": { "type": "keyword" },
+      "cluster": { "type": "keyword" },
+      "verdict": { "type": "keyword" },
+      "rule_id": { "type": "keyword" },
+      "agent_id": { "type": "keyword" },
+      "srcip": { "type": "keyword" },
+      "user": { "type": "keyword" },
+      "reason": { "type": "keyword", "index": false, "doc_values": false },
+      "expires_at": { "type": "date" }
+    }
+  }
+}
+```
+
+**Purging.** The server never deletes a record. To remove those older than a year, as an Indexer administrator:
+
+```json
+POST wazuh-mcp-triage/_delete_by_query
+{ "query": { "range": { "recorded_at": { "lt": "now-365d" } } } }
+```
+
+An ISM policy cannot do this for a single index, since it deletes whole indices; schedule the query if you want it to run by itself.
+
+**What is in a record.** The rule ID, agent ID, source IP and user name as given (real values, also with `WAZUH_MASK_OUTPUT` on), the verdict, up to 500 characters of reason, the time, the cluster ID and the principal of the token that recorded it. Back the index up with the rest of the Indexer. In multi-cluster mode each cluster's Indexer holds its own index, and every cluster's account needs the permissions above.
 
 ## Masking internal identifiers
 
@@ -438,8 +499,8 @@ Variables not listed on this page are not read by the server. In particular, `VE
 
 | Scope | Tools | Covers |
 |-------|-------|--------|
-| `wazuh:read` | 62 (63 with threat intel on) | Alerts, agents, vulnerabilities, analysis, compliance, system monitoring, and the `wazuh_check_*` verification tools |
-| `wazuh:write` | 14 (up to 16) | Active response (block, isolate, kill, disable user, quarantine, restart, generic command) and the matching rollback tools. Also `save_sigma_rule` and `export_wazuh_alerts`, each listed only when its directory is set |
+| `wazuh:read` | 62 (up to 64: threat intel, triage history) | Alerts, agents, vulnerabilities, analysis, compliance, system monitoring, and the `wazuh_check_*` verification tools |
+| `wazuh:write` | 14 (up to 17) | Active response (block, isolate, kill, disable user, quarantine, restart, generic command) and the matching rollback tools. Also `save_sigma_rule` and `export_wazuh_alerts`, each listed only when its directory is set, and `record_triage_verdict` with `WAZUH_TRIAGE_STORE` |
 
 - **Fail-closed:** a token without a scope claim is read-only.
 - **Enforcement:** `tools/list` returns only the tools the token may call, and `tools/call` checks the scope before running anything. A refusal comes back as an `isError` tool result.

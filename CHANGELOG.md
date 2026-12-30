@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Triage verdicts that outlive a session** (#243, step 1): `record_triage_verdict` (`wazuh:write`) records what a triage concluded about a rule on an agent, source IP or user (`false_positive`, `benign_true_positive` or `true_positive`, with a reason and an optional expiry), and `get_triage_history` (`wazuh:read`) returns the earlier verdicts that can apply to an alert, with who recorded them, when and why. Records live in an index on the Wazuh Indexer (`wazuh-mcp-triage`), are appended and never changed, and carry the principal of the token and the cluster. A newer verdict for the same scope supersedes the older one, which stays readable. A record suppresses nothing. Both tools are in a new `cases` toolset and are listed only when `WAZUH_TRIAGE_STORE=indexer` is set; the Indexer account then needs `read`, `index` and `create_index` on that one index and the cluster permission `indices:data/write/bulk`. The `alert_triage` prompt checks the history first when the tool is available. See [triage verdicts](docs/api/triage.md).
+
 ## [5.4.0] - 2027-01-01
 
 A detection and investigation release, and a second transport. 76 tools (from 61): file integrity events, rule and decoder lookup, alert trends, geography and beaconing, 12 named hunts, Sigma rule drafting, alert export, and fleet-wide software, process and service search. The server can now run over stdio for clients that start it as a process, and can mask internal identifiers before they reach the model. Active-response alerts are no longer counted as attacks. A 5.3.0 configuration starts unchanged; see [UPGRADING.md](https://github.com/alokemajumder/Wazuh-MCP-Server/blob/main/UPGRADING.md#upgrading-to-540).
