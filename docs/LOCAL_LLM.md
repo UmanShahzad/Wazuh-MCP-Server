@@ -103,7 +103,7 @@ WAZUH_TOOLSETS=alerts,agents,vulnerabilities,analysis   # read-only triage
 WAZUH_DISABLED_TOOLS=wazuh_restart,wazuh_active_response
 ```
 
-Toolsets: `alerts`, `agents`, `vulnerabilities`, `analysis`, `web_search`, `threat_intel`, `cases`, `compliance`, `system`, `response`. `web_search` (to You.com) and `threat_intel` (to the threat-intel services, only when `WAZUH_THREAT_INTEL=true`) are the ones that send data off-box — leave them out when air-gapped.
+Toolsets: `alerts`, `agents`, `vulnerabilities`, `analysis`, `web_search`, `threat_intel`, `cases`, `compliance`, `system`, `response`. `web_search` (to You.com) and `threat_intel` (to the threat-intel services, only when `WAZUH_THREAT_INTEL=true`, and to Have I Been Pwned, only when `WAZUH_EXPOSURE_LOOKUP=true`) are the ones that send data off-box — leave them out when air-gapped.
 
 ## Measure it: tool-selection eval
 

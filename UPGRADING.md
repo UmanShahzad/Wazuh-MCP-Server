@@ -8,6 +8,8 @@ No configuration changes are required: a 5.4.0 configuration starts unchanged, a
 
 **One more tool, off by default.** `export_stix_indicators` writes indicators to a STIX 2.1 bundle file. It is listed only when `WAZUH_EXPORT_DIR` and the new `WAZUH_STIX_IDENTITY_NAME` are both set, and needs the `wazuh:write` scope. Setting `WAZUH_STIX_IDENTITY_NAME` without `WAZUH_EXPORT_DIR` stops startup. See [`export_stix_indicators`](docs/api/security-analysis.md#export_stix_indicators).
 
+**Credential exposure lookups, off by default.** `lookup_credential_exposure` (`threat_intel` toolset, `wazuh:read`) is listed only when `WAZUH_EXPOSURE_LOOKUP=true`. Its settings are all optional: `WAZUH_EXPOSURE_LOOKUP`, `WAZUH_EXPOSURE_DOMAINS`, `HIBP_API_KEY`, `HIBP_STEALER_LOGS` and `WAZUH_EXPOSURE_CACHE_HOURS`. With `WAZUH_EXPOSURE_LOOKUP=true`, a missing domain list or key stops startup, and `WAZUH_MASK_OUTPUT=internal` also masks the domains in `WAZUH_EXPOSURE_DOMAINS`. Read [the notes on what is sent](docs/configuration.md#credential-exposure-lookups) before turning it on.
+
 **New settings**, both optional: `WAZUH_STIX_IDENTITY_NAME` and `WAZUH_STIX_IDENTITY_CLASS` (default `organization`).
 
 ## Upgrading to 5.4.0

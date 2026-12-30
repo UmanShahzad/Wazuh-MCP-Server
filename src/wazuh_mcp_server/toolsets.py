@@ -73,9 +73,10 @@ TOOLSETS: Dict[str, FrozenSet[str]] = {
     # Separate from "analysis" because it is the only tool that sends data off-box
     # (indicators go to You.com); air-gapped deployments can drop it on its own.
     "web_search": frozenset({"search_external_context"}),
-    # Also sends data off-box (indicators to VirusTotal and the other configured services), and
-    # only when WAZUH_THREAT_INTEL=true; listed apart so it can be dropped on its own.
-    "threat_intel": frozenset({"lookup_threat_intel"}),
+    # Also send data off-box: indicators to VirusTotal and the other configured services, only when
+    # WAZUH_THREAT_INTEL=true, and the organisation's own addresses and domains to Have I Been Pwned,
+    # only when WAZUH_EXPOSURE_LOOKUP=true. Listed apart so they can be dropped on their own.
+    "threat_intel": frozenset({"lookup_threat_intel", "lookup_credential_exposure"}),
     # What earlier investigations concluded. Listed only when a store is configured
     # (WAZUH_TRIAGE_STORE); recording needs the wazuh:write scope.
     "cases": frozenset({"record_triage_verdict", "get_triage_history"}),
@@ -155,7 +156,9 @@ ADDITIVE_TOOLS: FrozenSet[str] = frozenset(
 )
 
 # Tools whose results depend on systems outside the Wazuh deployment.
-OPEN_WORLD_TOOLS: FrozenSet[str] = frozenset({"search_external_context", "lookup_threat_intel"})
+OPEN_WORLD_TOOLS: FrozenSet[str] = frozenset(
+    {"search_external_context", "lookup_threat_intel", "lookup_credential_exposure"}
+)
 
 
 def _split(raw: Optional[str]) -> list:

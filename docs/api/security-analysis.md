@@ -1,6 +1,6 @@
 # Security Analysis
 
-Tools in the `analysis` toolset, plus the two that send data outside the Wazuh deployment, each in its own toolset: `search_external_context` (`web_search`) and `lookup_threat_intel` (`threat_intel`).
+Tools in the `analysis` toolset, plus the three that send data outside the Wazuh deployment, in toolsets of their own: `search_external_context` (`web_search`), and `lookup_threat_intel` and `lookup_credential_exposure` (`threat_intel`).
 
 | Tool | Toolset | Purpose | Data source |
 |------|---------|---------|-------------|
@@ -21,10 +21,11 @@ Tools in the `analysis` toolset, plus the two that send data outside the Wazuh d
 | [`generate_security_report`](#generate_security_report) | `analysis` | Multi-section report for a daily, weekly, monthly or incident window | Manager API + Indexer |
 | [`search_external_context`](#search_external_context) | `web_search` | Web search results for an indicator or topic | You.com Search API |
 | [`lookup_threat_intel`](#lookup_threat_intel) | `threat_intel` | What external threat-intel services know about an indicator (opt-in) | VirusTotal, AbuseIPDB, GreyNoise, AlienVault OTX, NetAPI, ThreatFox, URLhaus, CrowdSec, InternetData, your MISP |
+| [`lookup_credential_exposure`](#lookup_credential_exposure) | `threat_intel` | Whether your own users' credentials were in a breach or stealer logs (opt-in) | Have I Been Pwned |
 
 On Wazuh 4.x the counting tools on this page leave out the alerts Wazuh raises for its own active responses; see [Active-response alerts are not counted](alerts.md#active-response-alerts-are-not-counted).
 
-Only `lookup_threat_intel` queries an external threat-intelligence service, and only when an operator turns it on. `analyze_security_threat`, `get_entity_timeline`, `get_attack_chains`, `get_alert_trends`, `get_alert_geo_distribution`, `detect_beaconing`, `run_threat_hunt` and `check_ioc_reputation` reflect only what your own Wazuh deployment has recorded. Conventions shared by all tools are described in the [tool reference overview](README.md).
+Only `lookup_threat_intel` queries an external threat-intelligence service, and only `lookup_credential_exposure` a breach-notification service, each only when an operator turns it on. `analyze_security_threat`, `get_entity_timeline`, `get_attack_chains`, `get_alert_trends`, `get_alert_geo_distribution`, `detect_beaconing`, `run_threat_hunt` and `check_ioc_reputation` reflect only what your own Wazuh deployment has recorded. Conventions shared by all tools are described in the [tool reference overview](README.md).
 
 ---
 
@@ -1259,6 +1260,105 @@ Threat Intelligence:
     "sent_to": [],
     "not_sent": "10.20.0.5 is not a public address (private, loopback, link-local or reserved)",
     "note": "Nothing was sent outside your network. Use the local tools (check_ioc_reputation) instead."
+  }
+}
+```
+
+---
+
+## lookup_credential_exposure
+
+Checks whether credentials of one of your own users, or of anyone in one of your domains, showed up in a known breach or in stealer logs. It sends that address or domain to Have I Been Pwned (HIBP), so it is off and unlisted until an operator sets `WAZUH_EXPOSURE_LOOKUP=true` (see [configuration](../configuration.md#credential-exposure-lookups)).
+
+- **Scope:** `wazuh:read`
+- **Toolset:** `threat_intel`
+- **Data source:** Have I Been Pwned API v3. The address or domain leaves your network.
+- **Annotations:** `openWorldHint: true`
+
+### Parameters
+
+| Name | Type | Required | Default | Constraints |
+|------|------|----------|---------|-------------|
+| `indicator` | string | yes | | An e-mail address or a domain, under one of the domains in `WAZUH_EXPOSURE_DOMAINS`. Anything else is an error, and nothing is sent |
+| `providers` | array of strings | no | all configured | `hibp` is the only one |
+
+### What is asked
+
+| Indicator | Breaches | Stealer logs (`HIBP_STEALER_LOGS=true`) |
+|-----------|----------|------------------------------------------|
+| E-mail address | The breaches the address is in. HIBP leaves out sensitive breaches here | The sites its credentials were captured on |
+| Domain (verified with HIBP) | Each address of the domain and its breaches, sensitive ones included | Each address of the domain and the sites |
+
+A domain search covers that exact domain, not its subdomains.
+
+### Result
+
+- `exposure`, the overall answer: `exposed`; `not_found`, when every check that was made found nothing; or `inconclusive`, when a check failed and none found anything.
+- `providers.hibp.status`: `exposed`, `not_found` or `error`.
+- `providers.hibp.checks`: the same per check (`breaches`, `stealer_logs`), or `not_checked`. A failed check makes the status `error` unless another check found something, never `not_found`. `detail` says what failed.
+- `breaches`: the newest 50, each with `name`, `title`, `domain`, `breach_date`, `data_classes`, `includes_credentials` (passwords were among them) and, for a domain, the number of `accounts` in it. `flags` marks a breach HIBP calls `unverified`, `fabricated`, a `spam_list` (addresses only, not from a compromise), `malware` or a `stealer_log`. `breach_count` counts all of them, and `breaches_with_credentials` those that included passwords. A breach that is not in HIBP's list yet has only its name.
+- `accounts` (domain only): the 50 addresses with the most breaches. `account_count` counts all of them.
+- `stealer_logs`: up to 50 `sites` and the `site_count`; for a domain, per address. HIBP gives no date for these. The `breach_date` of a breach flagged `stealer_log` is the nearest it has.
+
+### Notes
+
+- `not_found` is not proof that the credentials were never exposed, and `exposed` does not say that they still work.
+- No password, hash or session token is ever returned. Fields a provider adds are dropped.
+- HIBP limits requests per minute by plan. A refused request is reported as an error, with the time to wait when HIBP gives one.
+- Each call, answered from the cache or not, is written to the audit log: provider, type and address or domain.
+- Breach data is from [Have I Been Pwned](https://haveibeenpwned.com), licensed under CC BY 4.0. Keep the `source` and `link` of a result with the data when you pass it on.
+
+### Example
+
+Arguments, on a server with `WAZUH_EXPOSURE_DOMAINS=hibp-integration-tests.com` and HIBP's public test key:
+
+```json
+{"indicator": "account-exists@hibp-integration-tests.com"}
+```
+
+Result:
+
+```text
+Credential Exposure:
+{
+  "data": {
+    "indicator": "account-exists@hibp-integration-tests.com",
+    "type": "email",
+    "exposure": "exposed",
+    "providers": {
+      "hibp": {
+        "status": "exposed",
+        "checks": {
+          "breaches": "exposed",
+          "stealer_logs": "not_checked"
+        },
+        "breach_count": 1,
+        "breaches_with_credentials": 1,
+        "breaches": [
+          {
+            "name": "Adobe",
+            "title": "Adobe",
+            "domain": "adobe.com",
+            "breach_date": "2013-10-04",
+            "data_classes": [
+              "Email addresses",
+              "Password hints",
+              "Passwords",
+              "Usernames"
+            ],
+            "includes_credentials": true
+          }
+        ],
+        "detail": "stealer logs: not checked (HIBP_STEALER_LOGS is off)",
+        "source": "Have I Been Pwned",
+        "link": "https://haveibeenpwned.com",
+        "checked_at": "2026-12-30T11:13:55+00:00"
+      }
+    },
+    "sent_to": [
+      "hibp"
+    ],
+    "note": "Exposed in the past does not say the credentials still work, or that the account is compromised now."
   }
 }
 ```
