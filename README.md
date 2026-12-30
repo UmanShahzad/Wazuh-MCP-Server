@@ -45,7 +45,7 @@ It works with Claude, with a local model behind Open WebUI when nothing may leav
 - **From alert to detection in one conversation.** Look up why a rule fired, hunt with 12 named hunts, score beaconing, follow an attack along the ATT&CK tactics, then draft a Sigma rule from what you found, test it on your own data and stage it for review.
 - **Patch what is being exploited, not what scores highest.** Open CVEs ranked by CISA KEV and FIRST EPSS evidence, joined to the hosts that have them. The feeds are downloaded whole, so your CVE list never leaves the server.
 - **Runs the way you work.** `wazuh-mcp-server --stdio` for a desktop client or an editor. HTTP with OAuth and OpenID Connect sign-in for a team. A ready vLLM + Open WebUI stack when nothing may leave the network, which is also the default: no outside call is made until you turn one on.
-- **Built to be trusted with a SIEM.** 76 tools, read-only by default, closed input schemas, credentials redacted from every result, over 1,900 tests, and a [security model](#security-model) written down.
+- **Built to be trusted with a SIEM.** 76 tools, read-only by default, closed input schemas, credentials redacted from every result, over 2,000 tests, and a [security model](#security-model) written down.
 
 [Get it running](#quick-start) in a few minutes, or see [what you can ask it](#what-you-can-ask).
 
@@ -162,7 +162,7 @@ Multi-arch images (amd64, arm64) are published to GitHub Container Registry and 
 
 ```bash
 docker pull ghcr.io/alokemajumder/wazuh-mcp-server:latest   # tracks main
-docker pull ghcr.io/alokemajumder/wazuh-mcp-server:5.3.0    # latest tagged release
+docker pull ghcr.io/alokemajumder/wazuh-mcp-server:5.4.0    # latest tagged release
 ```
 
 `latest` is built from `main` and may include changes listed under *Unreleased* in the [changelog](https://github.com/alokemajumder/Wazuh-MCP-Server/blob/main/CHANGELOG.md). Release images are tagged `5.3.0`, `5.2` and `v5.3.0` (4.3.0 and earlier have no `v`-prefixed tag). Upgrading from 4.x: read [UPGRADING.md](https://github.com/alokemajumder/Wazuh-MCP-Server/blob/main/UPGRADING.md) first.
@@ -319,7 +319,7 @@ Or run it once without installing: `uvx wazuh-mcp-server`. Extras: `wazuh-mcp-se
 
 ### Run over stdio
 
-For MCP clients that start servers as local processes. No HTTP listener, no token: the client launches `wazuh-mcp-server --stdio` and talks to it over stdin and stdout. This is on `main` and not yet in a release; until the next one, install from source.
+For MCP clients that start servers as local processes. No HTTP listener, no token: the client launches `wazuh-mcp-server --stdio` and talks to it over stdin and stdout. Needs 5.4.0 or later.
 
 ```json
 {

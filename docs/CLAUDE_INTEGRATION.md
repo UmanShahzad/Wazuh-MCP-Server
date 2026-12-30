@@ -201,7 +201,7 @@ Claude Desktop rejects this with a schema error on the missing `command` field. 
 }
 ```
 
-That starts the server over stdio on your own machine, with the Wazuh credentials in this file and no sign-in. It is read-only unless `MCP_STDIO_SCOPES` grants `wazuh:write`. It needs the `wazuh-mcp-server` command on the `PATH` Claude Desktop sees (give the full path if it is not) and a version with `--stdio`, which is on `main` and not yet released. See [stdio transport](configuration.md#stdio-transport). The stdio server was tested by driving the process directly, not from inside Claude Desktop.
+That starts the server over stdio on your own machine, with the Wazuh credentials in this file and no sign-in. It is read-only unless `MCP_STDIO_SCOPES` grants `wazuh:write`. It needs the `wazuh-mcp-server` command on the `PATH` Claude Desktop sees (give the full path if it is not) and version 5.4.0 or later. See [stdio transport](configuration.md#stdio-transport). The stdio server was tested by driving the process directly, not from inside Claude Desktop.
 
 ## Transport
 
@@ -246,7 +246,7 @@ curl -s http://127.0.0.1:3000/mcp \
 `server/discover` returns the supported versions and capabilities:
 
 ```json
-{"resultType": "complete", "supportedVersions": ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"], "capabilities": {"tools": {}, "prompts": {}, "resources": {}, "completions": {}}, "ttlMs": 3600000, "cacheScope": "private", "_meta": {"io.modelcontextprotocol/serverInfo": {"name": "Wazuh MCP Server", "version": "5.3.0"}}}
+{"resultType": "complete", "supportedVersions": ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"], "capabilities": {"tools": {}, "prompts": {}, "resources": {}, "completions": {}}, "ttlMs": 3600000, "cacheScope": "private", "_meta": {"io.modelcontextprotocol/serverInfo": {"name": "Wazuh MCP Server", "version": "5.4.0"}}}
 ```
 
 ### Legacy handshake (2025-11-25 and earlier)

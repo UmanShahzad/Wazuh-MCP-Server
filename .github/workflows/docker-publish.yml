@@ -162,9 +162,29 @@ jobs:
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
           jq --arg v "$version" \
-            '.version = $v | .packages[0].identifier = "ghcr.io/alokemajumder/wazuh-mcp-server:" + $v' \
+            '.version = $v
+             | .packages |= map(
+                 if .registryType == "oci" then .identifier = "ghcr.io/alokemajumder/wazuh-mcp-server:" + $v
+                 elif .registryType == "pypi" then .version = $v
+                 else . end)' \
             server.json > server.tmp && mv server.tmp server.json
           cat server.json
+
+      # server.json lists the PyPI package, and the registry checks that this version exists
+      # there. release.yml uploads it from the same tag, in parallel with this workflow.
+      - name: Wait for the version on PyPI
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent --output /dev/null "https://pypi.org/pypi/wazuh-mcp-server/${version}/json"; then
+              echo "wazuh-mcp-server ${version} is on PyPI"
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "::error::wazuh-mcp-server ${version} did not appear on PyPI within 30 minutes. Check the publish-pypi job of release.yml, then re-run this job."
+          exit 1
 
       - name: Install cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4

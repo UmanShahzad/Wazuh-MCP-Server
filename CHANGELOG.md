@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.4.0] - 2027-01-01
+
+A detection and investigation release, and a second transport. 76 tools (from 61): file integrity events, rule and decoder lookup, alert trends, geography and beaconing, 12 named hunts, Sigma rule drafting, alert export, and fleet-wide software, process and service search. The server can now run over stdio for clients that start it as a process, and can mask internal identifiers before they reach the model. Active-response alerts are no longer counted as attacks. A 5.3.0 configuration starts unchanged; see [UPGRADING.md](https://github.com/alokemajumder/Wazuh-MCP-Server/blob/main/UPGRADING.md#upgrading-to-540).
+
 ### Added
 
 - **stdio transport**: `wazuh-mcp-server --stdio` (or `MCP_TRANSPORT=stdio`) serves one client over stdin and stdout, for MCP clients that start servers as local processes. Same tools, guard rails, redaction, masking and audit log as over HTTP. No token: the launching user is the caller, read-only unless `MCP_STDIO_SCOPES` grants `wazuh:write`, and write tools need `confirm=true` by default. Serves MCP 2026-07-28 and the `initialize` handshake of earlier revisions; requests run concurrently and `notifications/cancelled` stops one. stdout carries only protocol messages.
