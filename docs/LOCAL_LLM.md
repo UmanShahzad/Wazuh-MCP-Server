@@ -172,7 +172,7 @@ mcp_servers:
 
 ## Guard-rails that apply regardless of client
 
-- Every tool carries MCP annotations — write tools are `destructiveHint: true` (except the reversal tools and the two file-writing tools), read tools `readOnlyHint: true`. Clients that support approval prompts use these.
+- Every tool carries MCP annotations — write tools are `destructiveHint: true` (except the reversal tools, the three file-writing tools and `record_triage_verdict`), read tools `readOnlyHint: true`. Clients that support approval prompts use these.
 - Write tools require the `wazuh:write` scope and are hidden from read-only tokens.
 - Every write tool advertises an optional `confirm` flag. With `ENVIRONMENT=production` (the `compose.yml` default) a write-tool call without `confirm=true` is refused; `WAZUH_REQUIRE_ACTION_CONFIRMATION` overrides the default either way.
 - Agent `000` (the manager), including a Manager restart, is refused as a target unless `WAZUH_ALLOW_MANAGER_AR=true`; fleet-wide IP blocks are refused unless `WAZUH_ALLOW_FLEET_AR=true`.

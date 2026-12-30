@@ -845,7 +845,7 @@ A bundle is made to leave the organisation, so values that describe your own env
 
 - private, loopback, link-local, carrier-NAT and reserved addresses, including IPv6 forms that carry such an IPv4 address, and addresses with a zone (`%eth0`);
 - single-label names and names under an internal suffix (`.local`, `.corp`, `.internal`, the others in the built-in list, and `WAZUH_THREAT_INTEL_INTERNAL_DOMAINS`);
-- addresses inside `WAZUH_MASK_NETWORKS` and names under `WAZUH_MASK_DOMAINS`. These two settings are read whether or not output masking is on;
+- addresses inside `WAZUH_MASK_NETWORKS` and names under `WAZUH_MASK_DOMAINS` or `WAZUH_EXPOSURE_DOMAINS`. These settings are read whether or not output masking and exposure lookups are on;
 - URLs with a user name or password, URLs whose host is any of the above, and URLs whose path or query holds any of the above, such as a phishing link with the recipient's address in it;
 - URLs that are not plain ASCII, or contain a space, a backslash, or a percent-encoded host. Clients disagree about how to read those, so the host check cannot be trusted on them. Percent-encode the path and write an international host in its `xn--` form;
 - with `WAZUH_MASK_OUTPUT=internal`, anything the server masks. A model that was shown `masked-host-…` writes that token; the server turns tokens in arguments back into the real name, and the real name is what would be written.

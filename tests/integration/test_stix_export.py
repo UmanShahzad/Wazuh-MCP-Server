@@ -67,6 +67,7 @@ class TestSettings:
             ({"WAZUH_STIX_IDENTITY_CLASS": "company"}, "WAZUH_STIX_IDENTITY_CLASS"),
             ({"WAZUH_MASK_NETWORKS": "ten"}, "WAZUH_MASK_NETWORKS"),
             ({"WAZUH_MASK_DOMAINS": "not a domain"}, "WAZUH_MASK_DOMAINS"),
+            ({"WAZUH_EXPOSURE_DOMAINS": "not a domain"}, "WAZUH_EXPOSURE_DOMAINS"),
         ],
     )
     def test_a_bad_value_stops_startup(self, tmp_path, env, match):
@@ -275,6 +276,19 @@ class TestWhatNeverLeaves:
         assert summary["indicators"] == 1 and summary["dropped"][0]["position"] == 1
         assert "your own" in summary["dropped"][0]["reason"]
         assert value not in json.dumps(bundle) and value not in json.dumps(summary)
+
+    @pytest.mark.parametrize(
+        "kind,value", [("domain", "mail.corp-own.com"), ("url", "https://evil.net/r?to=alice@corp-own.com")]
+    )
+    def test_the_domains_named_for_exposure_lookups_are_yours_too(self, tmp_path, kind, value):
+        # also with the lookups themselves off: the setting says whose the domain is
+        config = _config(
+            tmp_path, WAZUH_MASK_DOMAINS="example.org", WAZUH_EXPOSURE_DOMAINS="Corp-Own.com., example.org"
+        )
+        assert config.own_domains == ("example.org", "corp-own.com")
+        _, summary = _build(config, [_ind(kind, value), _ind("domain", "evil.net")])
+        (dropped,) = summary["dropped"]
+        assert summary["indicators"] == 1 and dropped["position"] == 1 and "your" in dropped["reason"]
 
     def test_a_name_that_only_ends_like_yours_is_not_yours(self, tmp_path):
         config = _config(tmp_path, WAZUH_MASK_DOMAINS="example.org")
