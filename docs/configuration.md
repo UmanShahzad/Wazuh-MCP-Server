@@ -455,7 +455,7 @@ With `WAZUH_VULN_INTEL=true` the server downloads both feeds whole and looks CVE
 
 ### Credential exposure lookups
 
-`lookup_credential_exposure` asks Have I Been Pwned (HIBP) whether an e-mail address or a domain is in a known breach or in stealer logs. It sends the identifiers of **your own users** to a third party, so it is off and unlisted until an operator turns it on, and `WAZUH_THREAT_INTEL=true` does not turn it on. Settings are checked at startup: a missing domain list, a missing or malformed key, or a bad value stops the server.
+`lookup_credential_exposure` asks Have I Been Pwned (HIBP) whether an e-mail address or a domain is in a known breach or in stealer logs. It sends the identifiers of **your own users** to a third party, so it is off and unlisted until an operator turns it on, and `WAZUH_THREAT_INTEL=true` does not turn it on. Settings are checked at startup: a missing domain list, a missing key, or a bad value stops the server. A key that does not look like a HIBP key only logs a warning.
 
 | Variable | Default | Description |
 |----------|---------|-------------|

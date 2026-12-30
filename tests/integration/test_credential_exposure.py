@@ -108,7 +108,7 @@ class TestSettings:
             ({"WAZUH_EXPOSURE_DOMAINS": "corp.example,com"}, "'com' is not a domain"),
             ({"WAZUH_EXPOSURE_DOMAINS": "*.corp.example"}, "is not a domain"),
             ({"HIBP_API_KEY": ""}, "HIBP_API_KEY is not set"),
-            ({"HIBP_API_KEY": "short"}, "32 hexadecimal"),
+            ({"HIBP_API_KEY": "k\u00e9y"}, "cannot be sent"),
             ({"WAZUH_EXPOSURE_CACHE_HOURS": "721"}, "0 to 720"),
             ({"WAZUH_EXPOSURE_CACHE_HOURS": "-1"}, "0 to 720"),
             ({"WAZUH_EXPOSURE_LOOKUP": "maybe"}, "must be a boolean"),
@@ -119,6 +119,14 @@ class TestSettings:
         with pytest.raises(ConfigurationError, match=message) as error:
             _exposure(**env)
         assert KEY not in str(error.value)
+
+    def test_a_key_in_another_format_is_a_warning(self, caplog):
+        with caplog.at_level(logging.WARNING):
+            assert _exposure(HIBP_API_KEY="hibp_new-format").enabled is True
+        assert "HIBP_API_KEY is not 32 hexadecimal" in caplog.text and "new-format" not in caplog.text
+        caplog.clear()
+        _exposure()
+        assert caplog.text == ""
 
     def test_the_key_is_not_in_the_repr(self):
         assert KEY not in repr(_exposure())
@@ -364,7 +372,40 @@ class TestUnreadableEntries:
         assert result["breaches_with_credentials"] == 1 and result["breaches"][0]["data_classes"] == classes
 
 
+class TestIncludesCredentials:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "classes, extra, expected",
+        [
+            (["Passwords"], {}, True),
+            (["Email addresses", "Password hints"], {}, True),
+            (["Auth tokens"], {}, True),
+            (["Security questions and answers"], {}, True),
+            (["Email addresses"], {"IsStealerLog": True}, True),
+            (["Email addresses", "Password strengths", "Usernames"], {}, False),
+            ([["Passwords"], None], {}, False),
+        ],
+    )
+    async def test_by_class_and_stealer_log(self, monkeypatch, classes, extra, expected):
+        Hibp(monkeypatch, {BY_EMAIL: (200, [_breach(classes=classes, **extra)])})
+        result = await _hibp(_exposure(), EMAIL)
+        assert result["breaches"][0]["includes_credentials"] is expected
+        assert result["breaches_with_credentials"] == int(expected)
+
+
 class TestFailures:
+    @pytest.mark.asyncio
+    async def test_an_answer_over_the_size_limit_is_an_error(self, monkeypatch):
+        body = {"alice": ["Adobe"]}
+        monkeypatch.setattr(ce, "ANSWER_MAX_BYTES", len(httpx.Response(200, json=body).content))
+        hibp = Hibp(monkeypatch, {BY_DOMAIN: (200, body), LOGS_BY_DOMAIN: (200, {"alice": ["netflix.com"]})})
+        exposure = _exposure(HIBP_STEALER_LOGS="true")
+        result = await _hibp(exposure, "corp.example")
+        assert result["checks"] == {"breaches": "exposed", "stealer_logs": "error"}
+        assert "stealer logs: the answer is over" in result["detail"]
+        await exposure.lookup("corp.example")
+        assert hibp.paths.count(LOGS_BY_DOMAIN) == 2  # not cached
+
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
         "answer, detail",

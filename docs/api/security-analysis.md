@@ -1399,7 +1399,8 @@ A domain search covers that exact domain, not its subdomains.
 - `exposure`, the overall answer: `exposed`; `not_found`, when every check that was made found nothing; or `inconclusive`, when a check failed and none found anything.
 - `providers.hibp.status`: `exposed`, `not_found` or `error`.
 - `providers.hibp.checks`: the same per check (`breaches`, `stealer_logs`), or `not_checked`. A failed check makes the status `error` unless another check found something, never `not_found`. `detail` says what failed.
-- `breaches`: the newest 50, each with `name`, `title`, `domain`, `breach_date`, `data_classes`, `includes_credentials` (passwords were among them) and, for a domain, the number of `accounts` in it. `flags` marks a breach HIBP calls `unverified`, `fabricated`, a `spam_list` (addresses only, not from a compromise), `malware` or a `stealer_log`. `breach_count` counts all of them, and `breaches_with_credentials` those that included passwords. A breach that is not in HIBP's list yet has only its name.
+- `breaches`: the newest 50, each with `name`, `title`, `domain`, `breach_date`, `data_classes`, `includes_credentials` (see below) and, for a domain, the number of `accounts` in it. `flags` marks a breach HIBP calls `unverified`, `fabricated`, a `spam_list` (addresses only, not from a compromise), `malware` or a `stealer_log`. `breach_count` counts all of them, and `breaches_with_credentials` those with `includes_credentials`. A breach that is not in HIBP's list yet has only its name.
+- `includes_credentials` is `true` for a breach flagged `stealer_log`, and for one whose `data_classes` name `Passwords`, `Historical passwords`, `Password hints`, `Auth tokens`, `Encrypted keys`, `Mnemonic phrases`, `PINs` or `Security questions and answers`. It is about the breach as a whole: HIBP does not say which of these it held for one address.
 - `accounts` (domain only): the 50 addresses with the most breaches. `account_count` counts all of them.
 - `stealer_logs`: up to 50 `sites` and the `site_count`; for a domain, per address. HIBP gives no date for these. The `breach_date` of a breach flagged `stealer_log` is the nearest it has.
 
@@ -1407,6 +1408,7 @@ A domain search covers that exact domain, not its subdomains.
 
 - `not_found` is not proof that the credentials were never exposed, and `exposed` does not say that they still work.
 - No password, hash or session token is ever returned. Fields a provider adds are dropped.
+- An answer over 20 MB is not read and is reported as an error.
 - HIBP limits requests per minute by plan. A refused request is reported as an error, with the time to wait when HIBP gives one.
 - Each call, answered from the cache or not, is written to the audit log: provider, type and address or domain.
 - Breach data is from [Have I Been Pwned](https://haveibeenpwned.com), licensed under CC BY 4.0. Keep the `source` and `link` of a result with the data when you pass it on.

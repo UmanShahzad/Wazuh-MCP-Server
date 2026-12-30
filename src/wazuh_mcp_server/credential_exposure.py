@@ -30,6 +30,7 @@ from wazuh_mcp_server.config import ConfigurationError
 from wazuh_mcp_server.security import DOMAIN_PATTERN, ToolValidationError
 from wazuh_mcp_server.threat_intel import _bool, _text, _texts
 
+logger = logging.getLogger(__name__)
 audit_logger = logging.getLogger("wazuh_mcp_server.audit")
 
 PROVIDERS = ("hibp",)
@@ -37,6 +38,7 @@ HIBP_URL = "https://haveibeenpwned.com/api/v3"
 DEFAULT_CACHE_HOURS = 24
 CACHE_MAX_ENTRIES = 1000
 REQUEST_TIMEOUT = 30.0  # a domain search answers with every address at once
+ANSWER_MAX_BYTES = 20 * 1024**2  # the list of all breaches is just over 1 MB
 EMAIL_MAX = 254
 
 BREACHES_MAX = 50
@@ -49,6 +51,19 @@ _HIBP_KEY = re.compile(r"[0-9a-fA-F]{32}")
 _LOCAL_PART = re.compile(r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*")
 _BREACH_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")  # HIBP's stable identifier, not the title
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+# HIBP data classes that let someone in, or help them to, without anything else
+_CREDENTIAL_CLASSES = frozenset(
+    {
+        "Auth tokens",
+        "Encrypted keys",
+        "Historical passwords",
+        "Mnemonic phrases",
+        "Password hints",
+        "Passwords",
+        "PINs",
+        "Security questions and answers",
+    }
+)
 # What a breach record says about how far to trust it, and how each reads in a result
 _BREACH_FLAGS = {
     "IsFabricated": "fabricated",
@@ -92,8 +107,11 @@ class CredentialExposure:
             )
         if enabled and not api_key:
             raise ConfigurationError("WAZUH_EXPOSURE_LOOKUP is on but HIBP_API_KEY is not set")
+        if enabled and not (api_key.isascii() and api_key.isprintable()):
+            raise ConfigurationError("HIBP_API_KEY has characters that cannot be sent in a request header")
         if enabled and not _HIBP_KEY.fullmatch(api_key):
-            raise ConfigurationError("HIBP_API_KEY must be 32 hexadecimal characters")
+            # Not an error: HIBP may change the format, and it answers a wrong key with a 401
+            logger.warning("HIBP_API_KEY is not 32 hexadecimal characters, the format HIBP uses; check it")
         cache_raw = get("WAZUH_EXPOSURE_CACHE_HOURS") or str(DEFAULT_CACHE_HOURS)
         if not cache_raw.isdigit() or int(cache_raw) > 720:
             raise ConfigurationError(f"WAZUH_EXPOSURE_CACHE_HOURS must be 0 to 720, got '{cache_raw}'")
@@ -222,6 +240,8 @@ class CredentialExposure:
             return NOT_FOUND, None
         if response.status_code != 200:
             return ERROR, _hibp_refusal(response)
+        if len(response.content) > ANSWER_MAX_BYTES:
+            return ERROR, f"the answer is over {ANSWER_MAX_BYTES // 1024**2} MB and was not read"
         try:
             body = response.json()
             found = parse(body)
@@ -286,7 +306,8 @@ def _breach(record: Any) -> Optional[Dict[str, Any]]:
         "domain": _domain(record.get("Domain")),
         "breach_date": date if isinstance(date, str) and _DATE.fullmatch(date) else None,
         "data_classes": _texts(classes, len(classes)),
-        "includes_credentials": "Passwords" in classes,
+        "includes_credentials": record.get("IsStealerLog") is True
+        or any(isinstance(name, str) and name in _CREDENTIAL_CLASSES for name in classes),
     }
     flags = [label for key, label in _BREACH_FLAGS.items() if record.get(key) is True]
     if record.get("IsVerified") is False:

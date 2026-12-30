@@ -8,11 +8,13 @@ No configuration changes are required: a 5.4.0 configuration starts unchanged, a
 
 **One more tool, off by default.** `export_stix_indicators` writes indicators to a STIX 2.1 bundle file. It is listed only when `WAZUH_EXPORT_DIR` and the new `WAZUH_STIX_IDENTITY_NAME` are both set, and needs the `wazuh:write` scope. Setting `WAZUH_STIX_IDENTITY_NAME` without `WAZUH_EXPORT_DIR` stops startup. See [`export_stix_indicators`](docs/api/security-analysis.md#export_stix_indicators).
 
-**Credential exposure lookups, off by default.** `lookup_credential_exposure` (`threat_intel` toolset, `wazuh:read`) is listed only when `WAZUH_EXPOSURE_LOOKUP=true`. Its settings are all optional: `WAZUH_EXPOSURE_LOOKUP`, `WAZUH_EXPOSURE_DOMAINS`, `HIBP_API_KEY`, `HIBP_STEALER_LOGS` and `WAZUH_EXPOSURE_CACHE_HOURS`. With `WAZUH_EXPOSURE_LOOKUP=true`, a missing domain list or key stops startup, and `WAZUH_MASK_OUTPUT=internal` also masks the domains in `WAZUH_EXPOSURE_DOMAINS`. Read [the notes on what is sent](docs/configuration.md#credential-exposure-lookups) before turning it on.
-
 **New settings**, both optional: `WAZUH_STIX_IDENTITY_NAME` and `WAZUH_STIX_IDENTITY_CLASS` (default `organization`).
 
 **One more read tool**, `get_targeted_accounts`, in the `analysis` toolset. It needs `WAZUH_INDEXER_HOST` and nothing new in the Indexer account: it reads the alert indices the other analysis tools read. The catalogue is 77 tools.
+
+**Credential exposure lookups, off by default.** `lookup_credential_exposure` (`threat_intel` toolset, `wazuh:read`) is listed only when `WAZUH_EXPOSURE_LOOKUP=true`. Its settings are all optional: `WAZUH_EXPOSURE_LOOKUP`, `WAZUH_EXPOSURE_DOMAINS`, `HIBP_API_KEY`, `HIBP_STEALER_LOGS` and `WAZUH_EXPOSURE_CACHE_HOURS`. With `WAZUH_EXPOSURE_LOOKUP=true`, a missing domain list or key stops startup. Read [the notes on what is sent](docs/configuration.md#credential-exposure-lookups) before turning it on.
+
+**New tokens in masked output, once lookups are on.** With `WAZUH_EXPOSURE_LOOKUP=true` and `WAZUH_MASK_OUTPUT=internal`, the domains in `WAZUH_EXPOSURE_DOMAINS` are masked like those in `WAZUH_MASK_DOMAINS`, in the output of every tool and not only this one. Host names and addresses under them that were shown in the clear before then appear as tokens.
 
 ## Upgrading to 5.4.0
 
