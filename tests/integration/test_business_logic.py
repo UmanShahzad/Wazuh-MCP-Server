@@ -766,6 +766,8 @@ class TestToolScopeMapping:
             "save_sigma_rule",
             "export_wazuh_alerts",
             "export_stix_indicators",
+            # Nor is this one: it appends a record to the server's own triage store
+            "record_triage_verdict",
         }
         assert WRITE_SCOPE_TOOLS == expected_write
 

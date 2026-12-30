@@ -288,8 +288,13 @@ class TestConfirmAdvertisedInSchemas:
 
         tools = (await handle_tools_list({}, _session()))["tools"]
         by_name = {t["name"]: t for t in tools}
-        # The two file-writing tools are listed only when their directory is set (covered in their own tests)
-        for name in WRITE_SCOPE_TOOLS - {"save_sigma_rule", "export_wazuh_alerts", "export_stix_indicators"}:
+        # The file-writing tools and the triage record are listed only when configured (covered in their own tests)
+        for name in WRITE_SCOPE_TOOLS - {
+            "save_sigma_rule",
+            "export_wazuh_alerts",
+            "export_stix_indicators",
+            "record_triage_verdict",
+        }:
             assert by_name[name]["inputSchema"]["properties"]["confirm"]["type"] == "boolean", name
             assert "confirm" not in by_name[name]["inputSchema"].get("required", []), name
         read_tool = next(t for t in tools if t["name"] not in WRITE_SCOPE_TOOLS)

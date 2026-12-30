@@ -120,6 +120,8 @@ COMMON_WORDS = frozenset(
     status student success sudo support sys system target temp test tester testing time timestamp
     tmp token tomcat true ubuntu unknown update upload user username users value web webmaster
     windows www""".split()
+    # Values the server writes itself: a user who happens to be called one must not rewrite them
+    + ["false_positive", "benign_true_positive", "true_positive", "inconclusive"]
 )
 _SID = re.compile(r"(?i)S-1-\d+(?:-\d+)*")
 _DOMAIN = re.compile(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
