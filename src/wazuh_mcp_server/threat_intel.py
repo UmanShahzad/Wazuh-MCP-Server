@@ -15,9 +15,9 @@ This is the one place where an indicator from your Wazuh data is sent to a third
 
 Providers: VirusTotal API v3 (default), AbuseIPDB API v2, GreyNoise Community API v3,
 AlienVault OTX DirectConnect API v1, the NetAPI compromised check, abuse.ch ThreatFox and URLhaus,
-the CrowdSec CTI API, InternetData, and a MISP instance of your own (MISP_URL). Each is called over
-HTTPS with its own key (NetAPI has none); results are cached (WAZUH_THREAT_INTEL_CACHE_HOURS) to spare
-free-tier quotas. The never-sent rules above apply to MISP as well, although it is yours.
+the CrowdSec CTI API, InternetData, VPNDetection, and a MISP instance of your own (MISP_URL). Each is
+called over HTTPS with its own key (NetAPI has none); results are cached (WAZUH_THREAT_INTEL_CACHE_HOURS)
+to spare free-tier quotas. The never-sent rules above apply to MISP as well, although it is yours.
 """
 
 import asyncio
@@ -49,6 +49,7 @@ PROVIDERS = (
     "urlhaus",
     "crowdsec",
     "internetdata",
+    "vpndetection",
     "misp",
 )
 KEY_VARS = {
@@ -60,6 +61,7 @@ KEY_VARS = {
     "urlhaus": "ABUSECH_AUTH_KEY",
     "crowdsec": "CROWDSEC_CTI_API_KEY",
     "internetdata": "INTERNETDATA_API_KEY",
+    "vpndetection": "VPNDETECTION_API_KEY",
     "misp": "MISP_API_KEY",
 }
 KEY_HEADERS = {
@@ -71,11 +73,13 @@ KEY_HEADERS = {
     "urlhaus": "Auth-Key",
     "crowdsec": "x-api-key",
     "internetdata": "X-Api-Key",
+    "vpndetection": "X-Api-Key",
     "misp": "Authorization",
 }
 # GreyNoise and OTX answer without a key (GreyNoise Community a few lookups a day); a key raises the
-# limits. InternetData answers the country, network and Tor without one. The NetAPI check takes no key at all.
-KEY_OPTIONAL = frozenset({"greynoise", "otx", "netapi", "internetdata"})
+# limits. InternetData and VPNDetection answer the country, network and Tor without one, and VPNDetection's VPN flag
+# comes with a free key. The NetAPI check takes no key at all.
+KEY_OPTIONAL = frozenset({"greynoise", "otx", "netapi", "internetdata", "vpndetection"})
 BASE_URLS = {
     "virustotal": "https://www.virustotal.com/api/v3",
     "abuseipdb": "https://api.abuseipdb.com/api/v2",
@@ -86,6 +90,7 @@ BASE_URLS = {
     "urlhaus": "https://urlhaus-api.abuse.ch/v1",
     "crowdsec": "https://cti.api.crowdsec.net/v2",
     "internetdata": "https://api.internetdata.io",
+    "vpndetection": "https://api.vpndetection.io",
 }
 DEFAULT_INTERNAL_SUFFIXES = (
     "local",
@@ -120,7 +125,7 @@ THREATFOX_SUSPICIOUS_CONFIDENCE = 50
 THREATFOX_MAX_AGE_DAYS = 180  # addresses and domains change hands; an older sighting is no longer "malicious"
 URLHAUS_MAX_AGE_DAYS = 90
 MISP_MAX_ATTRIBUTES = 50
-INTERNETDATA_FLAGS = {  # the answer's is_<name> fields, and how each reads in the detail line
+IP_CONTEXT_FLAGS = {  # InternetData's and VPNDetection's is_<name> fields, and how each reads in the detail line
     "tor": "Tor",
     "relay": "privacy relay",
     "vpn": "VPN",
@@ -324,6 +329,7 @@ class ThreatIntel:
             "urlhaus": _urlhaus,
             "crowdsec": _crowdsec,
             "internetdata": _internetdata,
+            "vpndetection": _vpndetection,
             "misp": lambda kind, indicator: _misp(self.misp_url, kind, indicator),
         }[provider]
         request = handler(indicator_type, value)
@@ -848,10 +854,19 @@ def _crowdsec(indicator_type: str, value: str):
     return f"{BASE_URLS['crowdsec']}/smoke/{quote(value, safe='')}", None, parse
 
 
-# ---------------------------------------------------------------------- InternetData
+# ---------------------------------------------------------------------- InternetData and VPNDetection
 
 
 def _internetdata(indicator_type: str, value: str):
+    return _ip_context("internetdata", "https://internetdata.io", indicator_type, value)
+
+
+def _vpndetection(indicator_type: str, value: str):
+    return _ip_context("vpndetection", "https://vpndetection.io", indicator_type, value)
+
+
+def _ip_context(provider: str, site: str, indicator_type: str, value: str):
+    """The two services answer in one shape: where an address is, whose network it is on, and its flags."""
     if indicator_type != "ip":
         return None
 
@@ -862,7 +877,7 @@ def _internetdata(indicator_type: str, value: str):
         location, asn, company, abuse = (section(name) for name in ("location", "asn", "company", "abuse"))
         # Only what the answer holds: which flags there are depends on the key's plan, and one that is
         # missing was not checked, which must not read as "no VPN"
-        flags = {name: body[f"is_{name}"] for name in INTERNETDATA_FLAGS if isinstance(body.get(f"is_{name}"), bool)}
+        flags = {name: body[f"is_{name}"] for name in IP_CONTEXT_FLAGS if isinstance(body.get(f"is_{name}"), bool)}
         number = asn.get("asn")
         result: Dict[str, Any] = {
             "asn": number if isinstance(number, int) and number > 0 else None,  # 0 when no network announces it
@@ -876,9 +891,9 @@ def _internetdata(indicator_type: str, value: str):
             "abuse_contact": _text(abuse.get("email")),
         }
         result = {name: field for name, field in result.items() if field is not None}
-        found = [label for name, label in INTERNETDATA_FLAGS.items() if flags.get(name)]
+        found = [label for name, label in IP_CONTEXT_FLAGS.items() if flags.get(name)]
         if not result and not found:
-            return {"status": "not_found", "detail": "internetdata has no data on this address"}
+            return {"status": "not_found", "detail": f"{provider} has no data on this address"}
         services = {name: _text(section(name).get("provider_name")) for name in flags if flags[name]}
         # What an address is says nothing about what it did, so this is never a verdict
         detail = "context only, no verdict"
@@ -888,10 +903,10 @@ def _internetdata(indicator_type: str, value: str):
             **result,
             "flags": flags,
             "services": {name: service for name, service in services.items() if service},
-            "link": f"https://internetdata.io/{value}",
+            "link": f"{site}/{value}",
         }
 
-    return f"{BASE_URLS['internetdata']}/{quote(value, safe='')}", None, parse
+    return f"{BASE_URLS[provider]}/{quote(value, safe='')}", None, parse
 
 
 # ---------------------------------------------------------------------- MISP (your own instance)

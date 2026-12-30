@@ -1,5 +1,6 @@
 """
-lookup_threat_intel: abuse.ch ThreatFox and URLhaus, the CrowdSec CTI API, InternetData, and the operator's MISP.
+lookup_threat_intel: abuse.ch ThreatFox and URLhaus, the CrowdSec CTI API, InternetData, VPNDetection, and the
+operator's MISP.
 
 The request each provider receives is pinned to its published API, and so is the reading of each
 answer. A listing on its own is not a verdict: age, confidence and what was actually matched decide.
@@ -17,17 +18,19 @@ import pytest  # noqa: E402
 from wazuh_mcp_server import threat_intel as ti  # noqa: E402
 from wazuh_mcp_server.config import ConfigurationError  # noqa: E402
 
-TF_HOST, UH_HOST, CS_HOST, ID_HOST, MISP_HOST = (
+TF_HOST, UH_HOST, CS_HOST, ID_HOST, VD_HOST, MISP_HOST = (
     "threatfox-api.abuse.ch",
     "urlhaus-api.abuse.ch",
     "cti.api.crowdsec.net",
     "api.internetdata.io",
+    "api.vpndetection.io",
     "misp.corp.example",
 )
 KEYS = {
     "ABUSECH_AUTH_KEY": "abusech-key",
     "CROWDSEC_CTI_API_KEY": "crowdsec-key",
     "INTERNETDATA_API_KEY": "internetdata-key",
+    "VPNDETECTION_API_KEY": "vpndetection-key",
     "MISP_API_KEY": "misp-key",
     "MISP_URL": f"https://{MISP_HOST}/",
 }
@@ -416,6 +419,62 @@ class TestInternetData:
     async def test_addresses_only(self, monkeypatch):
         result, recorder, _ = await _ask(
             monkeypatch, "internetdata", (200, INTERNETDATA), "domain", "evil.example", ID_HOST
+        )
+        assert result["status"] == "not_supported" and recorder.requests == []
+
+
+# ---------------------------------------------------------------------- VPNDetection
+
+VPNDETECTION = {  # with a free key
+    "ip": "198.51.100.30",
+    "is_bogon": False,
+    "is_vpn": True,
+    "is_relay": False,
+    "is_tor": False,
+    "is_anycast": False,
+    "relay": {},
+    "tor": {},
+    "location": {"continent": "EU", "country": "AT", "country_name": "Austria", "timezone": "Europe/Vienna"},
+    "asn": {"asn": 64501, "name": "Example Hosting", "prefix": "198.51.100.0/24", "country": "RO"},
+    "hostname": "",
+}
+
+
+class TestVPNDetection:
+    @pytest.mark.asyncio
+    async def test_a_vpn_is_context_without_a_verdict(self, monkeypatch):
+        result, recorder, data = await _ask(
+            monkeypatch, "vpndetection", (200, VPNDETECTION), "ip", "45.155.205.9", VD_HOST
+        )
+        request = recorder.requests[0]
+        assert request.method == "GET" and request.url.path == "/45.155.205.9" and request.url.scheme == "https"
+        assert request.headers["x-api-key"] == "vpndetection-key"
+        assert result["status"] == "found" and "verdict" not in result and data["verdict"] == "inconclusive"
+        assert result["detail"] == "VPN; context only, no verdict"
+        assert result["flags"] == {"tor": False, "relay": False, "vpn": True, "anycast": False}
+        assert (result["asn"], result["country"], result["services"]) == (64501, "AT", {})
+        assert result["link"] == "https://vpndetection.io/45.155.205.9"
+
+    @pytest.mark.asyncio
+    async def test_no_key_and_no_vpn_flag_is_not_reported_as_no_vpn(self, monkeypatch):
+        answer = {name: value for name, value in VPNDETECTION.items() if name != "is_vpn"}
+        recorder = Recorder({VD_HOST: (200, answer)}).install(monkeypatch)
+        env = {"WAZUH_THREAT_INTEL": "true", "WAZUH_THREAT_INTEL_PROVIDERS": "vpndetection"}
+        data = (await ti.ThreatIntel.from_env(env).lookup("ip", "45.155.205.9"))["data"]
+        result = data["providers"]["vpndetection"]
+        assert "x-api-key" not in recorder.requests[0].headers
+        assert result["status"] == "found" and "vpn" not in result["flags"]
+
+    @pytest.mark.parametrize("code,status", [(401, "error"), (429, "rate_limited"), (500, "error")])
+    @pytest.mark.asyncio
+    async def test_failures(self, monkeypatch, code, status):
+        result, _, _ = await _ask(monkeypatch, "vpndetection", (code, {}), "ip", "45.155.205.9", VD_HOST)
+        assert result["status"] == status and "verdict" not in result
+
+    @pytest.mark.asyncio
+    async def test_addresses_only(self, monkeypatch):
+        result, recorder, _ = await _ask(
+            monkeypatch, "vpndetection", (200, VPNDETECTION), "domain", "evil.example", VD_HOST
         )
         assert result["status"] == "not_supported" and recorder.requests == []
 

@@ -21,7 +21,7 @@ Tools in the `analysis` toolset, plus the three that send data outside the Wazuh
 | [`get_top_security_threats`](#get_top_security_threats) | `analysis` | Rules ranked by severity, volume and spread | Indexer |
 | [`generate_security_report`](#generate_security_report) | `analysis` | Multi-section report for a daily, weekly, monthly or incident window | Manager API + Indexer |
 | [`search_external_context`](#search_external_context) | `web_search` | Web search results for an indicator or topic | You.com Search API |
-| [`lookup_threat_intel`](#lookup_threat_intel) | `threat_intel` | What external threat-intel services know about an indicator (opt-in) | VirusTotal, AbuseIPDB, GreyNoise, AlienVault OTX, NetAPI, ThreatFox, URLhaus, CrowdSec, InternetData, your MISP |
+| [`lookup_threat_intel`](#lookup_threat_intel) | `threat_intel` | What external threat-intel services know about an indicator (opt-in) | VirusTotal, AbuseIPDB, GreyNoise, AlienVault OTX, NetAPI, ThreatFox, URLhaus, CrowdSec, InternetData, VPNDetection, your MISP |
 | [`lookup_credential_exposure`](#lookup_credential_exposure) | `threat_intel` | Whether your own users' credentials were in a breach or stealer logs (opt-in) | Have I Been Pwned |
 
 On Wazuh 4.x the counting tools on this page leave out the alerts Wazuh raises for its own active responses; see [Active-response alerts are not counted](alerts.md#active-response-alerts-are-not-counted).
@@ -1249,7 +1249,7 @@ Looks an IP address, domain, file hash or URL up with external threat-intelligen
 
 - **Scope:** `wazuh:read`
 - **Toolset:** `threat_intel`
-- **Data source:** VirusTotal API v3 (default); AbuseIPDB API v2, GreyNoise Community API, AlienVault OTX API v1, the NetAPI compromised check, abuse.ch ThreatFox and URLhaus, the CrowdSec CTI API, the InternetData lookup API and your own MISP (`MISP_URL`) when listed in `WAZUH_THREAT_INTEL_PROVIDERS`. The indicator leaves your network, except to MISP.
+- **Data source:** VirusTotal API v3 (default); AbuseIPDB API v2, GreyNoise Community API, AlienVault OTX API v1, the NetAPI compromised check, abuse.ch ThreatFox and URLhaus, the CrowdSec CTI API, the InternetData and VPNDetection lookup APIs and your own MISP (`MISP_URL`) when listed in `WAZUH_THREAT_INTEL_PROVIDERS`. The indicator leaves your network, except to MISP.
 - **Annotations:** `openWorldHint: true`
 
 ### Parameters
@@ -1273,6 +1273,7 @@ Looks an IP address, domain, file hash or URL up with external threat-intelligen
 | `urlhaus` | IPv4 only (as a host) | yes (as a host) | MD5, SHA-256 (payloads) | yes |
 | `crowdsec` | yes | no | no | no |
 | `internetdata` | yes | no | no | no |
+| `vpndetection` | yes | no | no | no |
 | `misp` | yes | yes | yes | yes |
 
 `misp` searches attribute values exactly (`POST /attributes/restSearch`), reads at most 50 attributes and ignores deleted ones.
@@ -1301,10 +1302,12 @@ How provider answers become verdicts:
 | ThreatFox | confidence 75 or more and seen in the last 180 days; a file hash at 75 or more | confidence 50–74, or 75 or more but not seen for 180 days | | confidence below 50; no matching indicator (`not_found`) |
 | URLhaus | a URL serving malware now; a known payload hash | a URL that served malware in the last 90 days; a host with malware URLs online now | | a URL offline for more than 90 days; a host with nothing online; unknown (`not_found`) |
 | CrowdSec | reputation `malicious` | reputation `suspicious` | reputation `safe` (a legitimate service) or `benign` (a known scanner) | reputation `known` or `unknown`; no record (`not_found`) |
-| InternetData | | | | always: it says where an address is and what it is, not what it did. No data (`not_found`) |
+| InternetData, VPNDetection | | | | always: they say where an address is and what it is, not what it did. No data (`not_found`) |
 | MISP | at least one attribute flagged for detection (`to_ids`) | | | attributes present as context only; no attribute (`not_found`) |
 
 `internetdata` answers with the network, country and hostname of the address, and `flags`: whether it is a Tor node, a privacy relay or anycast. A paid plan's key adds the city, company and abuse contact, and flags for VPNs, proxies, hosting and more. A flag that is not in `flags` was not checked.
+
+`vpndetection` answers in the same fields. With a free key it also says whether the address is a VPN; a paid plan's key adds the name of the VPN service, and the proxy and hosting flags. Terms: <https://vpndetection.io/terms>, <https://vpndetection.io/privacy>.
 
 A host in URLhaus is never more than `suspicious`: code hosting, file sharing and CDNs are listed there for single URLs.
 
