@@ -9,8 +9,8 @@ techniques the indicators point to, and a report that holds them together.
   producer is not something a peer can weigh.
 - The file is the product. Nothing is sent anywhere; passing it on is a person's step.
 - What is yours never goes in. Private, loopback and reserved addresses, single-label and
-  internal names, URLs with credentials, and anything inside WAZUH_MASK_NETWORKS or
-  WAZUH_MASK_DOMAINS are left out of the bundle and listed in the result as dropped, by position
+  internal names, URLs with credentials, and anything inside WAZUH_MASK_NETWORKS,
+  WAZUH_MASK_DOMAINS or WAZUH_EXPOSURE_DOMAINS are left out of the bundle and listed in the result as dropped, by position
   and reason. A title or description that contains such a value stops the export.
 - With output masking on, a name this server masks (a host, a user) is treated the same way:
   a model writes the token it was shown, the server would turn it back into the real name, and
@@ -137,11 +137,14 @@ def settings(env: Optional[Dict[str, str]] = None) -> Optional[StixSettings]:
                 f"WAZUH_MASK_NETWORKS: '{item}' is not a network such as 198.51.100.0/24"
             ) from None
     domains = []
-    for item in _list(env, "WAZUH_MASK_DOMAINS"):
-        domain = item.lower().strip(".")
-        if not _DOMAIN.match(domain):
-            raise ConfigurationError(f"WAZUH_MASK_DOMAINS: '{item}' is not a domain such as corp.example")
-        domains.append(domain)
+    # WAZUH_EXPOSURE_DOMAINS too, whether or not exposure lookups are on: the operator named them as theirs
+    for setting in ("WAZUH_MASK_DOMAINS", "WAZUH_EXPOSURE_DOMAINS"):
+        for item in _list(env, setting):
+            domain = item.lower().strip(".")
+            if not _DOMAIN.match(domain):
+                raise ConfigurationError(f"{setting}: '{item}' is not a domain such as corp.example")
+            if domain not in domains:
+                domains.append(domain)
     return StixSettings(directory, name, identity_class, tuple(networks), tuple(domains))
 
 
@@ -246,7 +249,9 @@ def _indicator_problem(
         return None, f"x is not a valid {kind}"
     if refusal is not None or value is None:
         return None, refusal or f"x is not a valid {kind}"
-    own = "x is inside your own networks or domains (WAZUH_MASK_NETWORKS, WAZUH_MASK_DOMAINS)"
+    own = (
+        "x is inside your own networks or domains " "(WAZUH_MASK_NETWORKS, WAZUH_MASK_DOMAINS, WAZUH_EXPOSURE_DOMAINS)"
+    )
     if kind == "ip" and _own_address(config, ipaddress.ip_address(value)):
         return None, own
     if kind == "domain" and _own_name(config, value):

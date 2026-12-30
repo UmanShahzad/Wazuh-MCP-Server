@@ -122,7 +122,7 @@ In the container: `docker run -i --rm --env-file .env <image> python -m wazuh_mc
 | `AUTH_SECRET_KEY` | random per process (outside production) | Signs JWTs and hashes API keys. **Required when `ENVIRONMENT=production` and `AUTH_MODE` is not `none`.** In production it must be at least 32 characters and must not look like a placeholder (containing `change_me`, `changeme`, `your-secret` or `example`, or starting with `<`). Use the same value on every instance. Generate with `openssl rand -hex 32` |
 | `TOKEN_LIFETIME_HOURS` | `24` | Lifetime of JWTs issued by `POST /auth/token` (1–8760) |
 | `MCP_API_KEY` | *(none)* | A single API key: `wazuh_` followed by 43 URL-safe characters (49 in total). Generate with `python -c "import secrets; print('wazuh_' + secrets.token_urlsafe(32))"`. A value in any other format stops the server at startup |
-| `MCP_API_KEY_SCOPES` | `wazuh:read` | Space-separated scopes for `MCP_API_KEY`: `wazuh:read`, `wazuh:write`. Unknown scopes are dropped. Add `wazuh:write` to allow the active-response tools and the two file-writing tools |
+| `MCP_API_KEY_SCOPES` | `wazuh:read` | Space-separated scopes for `MCP_API_KEY`: `wazuh:read`, `wazuh:write`. Unknown scopes are dropped. Add `wazuh:write` to allow the active-response tools, the three file-writing tools (`save_sigma_rule`, `export_wazuh_alerts`, `export_stix_indicators`) and `record_triage_verdict` |
 | `API_KEYS` | *(none)* | JSON array of keys with individual scopes (see [Multiple API keys](#multiple-api-keys)). Ignored when `MCP_API_KEY` is set. Invalid JSON, or anything other than a non-empty array of objects, stops the server at startup |
 | `AUTHLESS_ALLOW_WRITE` | `false` | *Opt-in.* With `AUTH_MODE=none`, grant `wazuh:write` to every caller. Otherwise authless callers are read-only |
 
@@ -468,8 +468,8 @@ With `WAZUH_VULN_INTEL=true` the server downloads both feeds whole and looks CVE
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `WAZUH_EXPOSURE_LOOKUP` | `false` | Lists `lookup_credential_exposure` and allows lookups |
-| `WAZUH_EXPOSURE_DOMAINS` | *(none)* | Required: comma-separated domains that are yours, e.g. `corp.example`. Their subdomains are included. Anything else is refused before a request is made. List only domains that are entirely yours: a shared suffix such as `co.uk` would open the lookup to everyone under it |
-| `HIBP_API_KEY` | *(none)* | Required: a HIBP API key (32 hexadecimal characters). Needs a paid HIBP subscription |
+| `WAZUH_EXPOSURE_DOMAINS` | *(none)* | Required: comma-separated domains that are yours, e.g. `corp.example`. Their subdomains are included. Anything else is refused before a request is made. List only domains that are entirely yours: a shared suffix such as `co.uk` would open the lookup to everyone under it. `export_stix_indicators` also leaves names under these domains out of a bundle, whether or not lookups are on |
+| `HIBP_API_KEY` | *(none)* | Required: a HIBP API key. HIBP's keys are 32 hexadecimal characters; another format logs a warning and is used as it is. Needs a paid HIBP subscription |
 | `HIBP_STEALER_LOGS` | `false` | Also search stealer logs. Needs a HIBP plan that includes them (Pro) and a verified domain. While `false`, results say the stealer logs were not checked |
 | `WAZUH_EXPOSURE_CACHE_HOURS` | `24` | How long answers are kept in memory, 0 to 720. A result with a failed check is not cached, nor is a domain result without breach dates |
 
@@ -530,7 +530,7 @@ Variables not listed on this page are not read by the server. In particular, `VE
 
 | Scope | Tools | Covers |
 |-------|-------|--------|
-| `wazuh:read` | 63 (up to 65: threat intel, triage history) | Alerts, agents, vulnerabilities, analysis, compliance, system monitoring, and the `wazuh_check_*` verification tools |
+| `wazuh:read` | 63 (up to 67: threat intel, exposure lookup, triage history, and `list_wazuh_clusters` in multi-cluster mode) | Alerts, agents, vulnerabilities, analysis, compliance, system monitoring, and the `wazuh_check_*` verification tools |
 | `wazuh:write` | 14 (up to 18) | Active response (block, isolate, kill, disable user, quarantine, restart, generic command) and the matching rollback tools. Also `save_sigma_rule`, `export_wazuh_alerts` and `export_stix_indicators`, each listed only when configured, and `record_triage_verdict` with `WAZUH_TRIAGE_STORE` |
 
 - **Fail-closed:** a token without a scope claim is read-only.
