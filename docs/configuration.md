@@ -276,7 +276,7 @@ How tool exposure works:
 
 ## Triage verdicts
 
-Off by default. With a store configured, [`record_triage_verdict` and `get_triage_history`](api/triage.md) are listed, and the server keeps records of its own for the first time: what an earlier triage concluded about a rule on an agent, source IP or user.
+Off by default. With a store configured, [`record_triage_verdict` and `get_triage_history`](api/triage.md) are listed, and the server keeps records of its own for the first time: what an earlier triage concluded about a rule on an agent, source IP or user, optionally narrowed by conditions on decoded fields.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
@@ -318,10 +318,18 @@ PUT wazuh-mcp-triage
       "srcip": { "type": "keyword" },
       "user": { "type": "keyword" },
       "reason": { "type": "keyword", "index": false, "doc_values": false },
+      "conditions": { "type": "object", "enabled": false },
       "expires_at": { "type": "date" }
     }
   }
 }
+```
+
+**An index from before conditions.** If the index was created before verdicts could carry conditions, it has no `conditions` field. The server adds it the first time a verdict with conditions is recorded, which `create_index` allows. If you created the index yourself and left that action group out, add the field as an Indexer administrator:
+
+```json
+PUT wazuh-mcp-triage/_mapping
+{ "properties": { "conditions": { "type": "object", "enabled": false } } }
 ```
 
 **Purging.** The server never deletes a record. To remove those older than a year, as an Indexer administrator:

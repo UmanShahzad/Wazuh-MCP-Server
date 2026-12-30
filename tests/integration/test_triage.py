@@ -54,8 +54,12 @@ class Indexer:
 
     base_url = "https://indexer.test:9200"
 
-    def __init__(self, create_index=200, write=None, exists=False):
+    def __init__(self, create_index=200, write=None, exists=False, old_mapping=False, add_field=200):
         self.docs, self.requests, self.mappings = {}, [], None
+        self.add_field = add_field
+        if old_mapping:  # an index made by a server that knew no conditions
+            properties = {k: v for k, v in triage.MAPPINGS["properties"].items() if k != "conditions"}
+            self.mappings = {"dynamic": "strict", "properties": properties}
         self.create_index, self.write, self.exists = create_index, write, exists
         self.missing_is_404 = False  # with ignore_unavailable a missing index is an empty answer
         self.client = httpx.AsyncClient(transport=httpx.MockTransport(self._handle))
@@ -79,9 +83,16 @@ class Indexer:
             doc_id = path.rsplit("/", 1)[1]
             if doc_id in self.docs:
                 return httpx.Response(409, json={"error": {"type": "version_conflict_engine_exception"}})
-            assert set(body) <= set(triage.MAPPINGS["properties"])  # the mapping is strict
+            known = (self.mappings or triage.MAPPINGS)["properties"]
+            if set(body) - set(known):  # the mapping is strict
+                return httpx.Response(400, json={"error": {"type": "strict_dynamic_mapping_exception"}})
             self.docs[doc_id] = body
             return httpx.Response(201, json={"result": "created"})
+        if request.method == "PUT" and path == f"/{INDEX}/_mapping":
+            if self.add_field != 200:
+                return httpx.Response(self.add_field, json={"error": {"type": "security_exception"}})
+            self.mappings["properties"].update(body["properties"])
+            return httpx.Response(200, json={"acknowledged": True})
         if request.method == "POST" and path == f"/{INDEX}/_search":
             assert dict(request.url.params) == {"ignore_unavailable": "true", "allow_no_indices": "true"}
             if self.missing_is_404 and self.mappings is None and not self.exists and not self.docs:
@@ -232,7 +243,7 @@ class TestRecord:
     @pytest.mark.parametrize(
         "fields,message",
         [
-            ({}, "at least one of agent_id, srcip or user"),
+            ({}, "at least one of agent_id, srcip, user or conditions"),
             ({"agent_id": "003", "verdict": "inconclusive"}, "verdict must be one of"),
             ({"agent_id": "003", "verdict": None}, "verdict must be one of"),
             ({"agent_id": "003", "reason": None}, "reason is required"),
@@ -450,6 +461,180 @@ class TestHistory:
 # ---------------------------------------------------------------------- the tools
 
 
+# One rule for every Windows application error; the verdict is about one of them
+PCSC = [
+    {"field": "data.win.system.providerName", "match": "equals", "values": ["pcsc"]},
+    {"field": "data.win.system.eventID", "values": [100]},
+    {"field": "data.win.system.message", "match": "contains", "values": ["SCardListReaders"]},
+    {"field": "data.win.system.message", "match": "contains", "values": ["0x8010001D", "0x8010001E"]},
+]
+PCSC_ALERT = {
+    "data": {
+        "win": {
+            "system": {
+                "providerName": "PCSC",
+                "eventID": "100",
+                "message": "SCardListReaders failed\r\n with error 0x8010001e",
+            }
+        }
+    }
+}
+
+
+class TestConditions:
+    @pytest.mark.asyncio
+    async def test_they_are_stored_as_given_and_come_back_with_the_record(self):
+        indexer = Indexer()
+        shown = await _record(indexer, rule_id="61061", agent_id="003", conditions=PCSC)
+        (stored,) = indexer.docs.values()
+        assert stored["conditions"] == shown["conditions"]
+        assert shown["conditions"][1] == {"field": "data.win.system.eventID", "match": "equals", "values": ["100"]}
+        assert indexer.mappings["properties"]["conditions"] == {"type": "object", "enabled": False}
+
+    @pytest.mark.asyncio
+    async def test_a_rule_and_conditions_are_scope_enough(self):
+        shown = await _record(Indexer(), rule_id="61061", conditions=PCSC[:1])
+        assert "agent_id" not in shown and len(shown["conditions"]) == 1
+
+    @pytest.mark.asyncio
+    async def test_an_alert_that_meets_all_of_them(self):
+        indexer = Indexer()
+        await _record(indexer, rule_id="61061", agent_id="003", conditions=PCSC)
+        data = await _history(indexer, rule_id="61061", agent_id="003", fields=PCSC_ALERT)
+        (verdict,) = data["verdicts"]
+        assert verdict["applies"] == "yes" and verdict["conditions_met"] is True and "depends_on" not in verdict
+        # by path works as well as nested
+        flat = {
+            "data.win.system.providerName": "pcsc",
+            "data.win.system.eventID": 100,
+            "data.win.system.message": "SCardListReaders: 0x8010001D",
+        }
+        data = await _history(indexer, rule_id="61061", agent_id="003", fields=flat)
+        assert data["verdicts"][0]["conditions_met"] is True
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "change",
+        [
+            {"providerName": "MsiInstaller"},
+            {"eventID": "1000"},
+            {"message": "SCardEstablishContext failed with error 0x8010001D"},
+            {"message": "SCardListReaders failed with error 0x80100069"},
+        ],
+    )
+    async def test_another_event_of_the_same_rule_is_left_out(self, change):
+        indexer = Indexer()
+        await _record(indexer, rule_id="61061", agent_id="003", conditions=PCSC)
+        system = {**PCSC_ALERT["data"]["win"]["system"], **change}
+        data = await _history(indexer, rule_id="61061", agent_id="003", fields={"data": {"win": {"system": system}}})
+        assert data["verdicts"] == [] and data["left_out_by_conditions"] == 1
+        assert "other events of this rule" in data["note"]
+
+    @pytest.mark.asyncio
+    async def test_unchecked_conditions_are_something_the_verdict_depends_on(self):
+        indexer = Indexer()
+        await _record(indexer, rule_id="61061", agent_id="003", conditions=PCSC)
+        (verdict,) = (await _history(indexer, rule_id="61061", agent_id="003"))["verdicts"]
+        assert verdict["applies"] == "depends" and verdict["depends_on"] == ["conditions"]
+        assert "conditions_met" not in verdict and len(verdict["conditions"]) == 4
+        # some fields given, not all the conditions name
+        partial = {"data.win.system.providerName": "pcsc"}
+        (verdict,) = (await _history(indexer, rule_id="61061", agent_id="003", fields=partial))["verdicts"]
+        assert verdict["depends_on"] == ["conditions"]
+
+    @pytest.mark.asyncio
+    async def test_a_field_with_several_values_meets_a_condition_with_any_of_them(self):
+        indexer = Indexer()
+        await _record(indexer, agent_id="003", conditions=[{"field": "rule.groups", "values": ["sshd"]}])
+        data = await _history(indexer, rule_id="5710", fields={"rule": {"groups": ["syslog", "SSHD"]}})
+        assert data["verdicts"][0]["conditions_met"] is True
+
+    @pytest.mark.asyncio
+    async def test_only_a_verdict_with_the_same_conditions_supersedes(self):
+        indexer = Indexer()
+        first = await _record(indexer, rule_id="61061", agent_id="003", conditions=PCSC)
+        other = await _record(indexer, 1, rule_id="61061", agent_id="003", conditions=PCSC[:1])
+        plain = await _record(indexer, 2, rule_id="61061", agent_id="003")
+        reordered = [{**c, "values": [str(v).lower() for v in c["values"]][::-1]} for c in PCSC[::-1]]
+        again = await _record(
+            indexer, 3, rule_id="61061", agent_id="003", verdict="true_positive", conditions=reordered
+        )
+        by_id = {v["id"]: v for v in (await _history(indexer, rule_id="61061", agent_id="003"))["verdicts"]}
+        assert by_id[first["id"]]["superseded_by"] == again["id"]
+        assert all(by_id[r["id"]]["in_effect"] for r in (other, plain, again))
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "conditions, message",
+        [
+            ("pcsc", "must be a list"),
+            ([{"field": "a", "values": ["x"]}] * 7, "at most 6"),
+            ([{"field": "data.x", "values": ["x"], "regex": "."}], "conditions[1] must be an object"),
+            ([{"field": "data..x", "values": ["x"]}], "conditions[1].field"),
+            ([{"field": "data.x; drop", "values": ["x"]}], "conditions[1].field"),
+            ([{"field": "data.x", "match": "regex", "values": ["x"]}], "conditions[1].match"),
+            ([{"field": "data.x", "values": []}], "conditions[1].values"),
+            ([{"field": "data.x", "values": [" "]}], "conditions[1].values"),
+            ([{"field": "data.x", "values": [{"a": 1}]}], "conditions[1].values"),
+            ([{"field": "data.x", "values": list("abcdefghijk")}], "conditions[1].values"),
+            ([{"field": "data.x", "values": ["s3cret" * 40]}], "longer than 200"),
+        ],
+    )
+    async def test_what_is_refused_writes_nothing_and_repeats_no_value(self, conditions, message):
+        indexer = Indexer()
+        with pytest.raises(triage.TriageError) as refused:
+            await _record(indexer, agent_id="003", conditions=conditions)
+        assert message in str(refused.value) and "s3cret" not in str(refused.value) and "drop" not in str(refused.value)
+        assert indexer.writes() == []
+
+    @pytest.mark.asyncio
+    async def test_values_are_kept_as_one_plain_line(self):
+        shown = await _record(
+            Indexer(),
+            agent_id="003",
+            conditions=[{"field": "full_log", "match": "contains", "values": ["a\n\tb\x00c"]}],
+        )
+        assert shown["conditions"][0]["values"] == ["a b c"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "fields, message",
+        [
+            ("eventID=100", "must be an object"),
+            ({"bad name": "x"}, "not a field path"),
+            ({f"f{i}": "x" for i in range(201)}, "too large"),
+            ({"full_log": "x" * 100_001}, "too large"),
+        ],
+    )
+    async def test_fields_that_are_refused(self, fields, message):
+        with pytest.raises(triage.TriageError, match=message):
+            await _history(Indexer(), rule_id="5710", fields=fields)
+
+    @pytest.mark.asyncio
+    async def test_a_stored_record_with_unreadable_conditions_is_not_returned(self):
+        indexer = Indexer()
+        await _record(indexer, agent_id="003", conditions=PCSC[:1])
+        next(iter(indexer.docs.values()))["conditions"] = [{"field": "x", "match": "anything", "values": ["y"]}]
+        # shown without them it would read as a verdict on every alert of the rule
+        assert (await _history(indexer, rule_id="5710", agent_id="003"))["verdicts"] == []
+
+    @pytest.mark.asyncio
+    async def test_an_index_made_before_conditions_gets_the_field_on_first_use(self):
+        indexer = Indexer(old_mapping=True)
+        await _record(indexer, agent_id="003")
+        assert ("PUT", f"/{INDEX}/_mapping") not in indexer.writes()  # not touched until it is needed
+        await _record(indexer, 1, agent_id="003", conditions=PCSC[:1])
+        assert indexer.mappings["properties"]["conditions"] == {"type": "object", "enabled": False}
+        assert sum("conditions" in doc for doc in indexer.docs.values()) == 1
+
+    @pytest.mark.asyncio
+    async def test_and_says_what_to_do_when_the_account_may_not_add_it(self):
+        indexer = Indexer(old_mapping=True, add_field=403)
+        with pytest.raises(ValueError, match="created before verdicts had conditions.*Nothing was recorded"):
+            await _record(indexer, agent_id="003", conditions=PCSC[:1])
+        assert indexer.docs == {}
+
+
 class _Client:
     def __init__(self, indexer):
         self._indexer_client = indexer
@@ -537,7 +722,10 @@ class TestTools:
             ({**VERDICT, "expires_in_days": 0}, "expires_in_days"),
             ({**VERDICT, "expires_in_days": 400}, "expires_in_days"),
             ({**VERDICT, "verdict": "noise"}, "verdict must be one of"),
-            ({k: v for k, v in VERDICT.items() if k != "agent_id"}, "at least one of agent_id, srcip or user"),
+            (
+                {k: v for k, v in VERDICT.items() if k != "agent_id"},
+                "at least one of agent_id, srcip, user or conditions",
+            ),
         ],
     )
     @pytest.mark.asyncio
@@ -620,6 +808,25 @@ class TestTools:
         await _call("record_triage_verdict", {**VERDICT, "user": "false_positive"})
         _, text = await _call("get_triage_history", {"rule_id": "5710"}, scopes=READ)
         assert _data(text)["verdicts"][0]["verdict"] == "false_positive"
+
+
+class TestConditionTools:
+    @pytest.mark.asyncio
+    async def test_record_with_conditions_then_check_an_alert(self, server):
+        arguments = {"rule_id": "61061", "verdict": "false_positive", "reason": "smart card reader", "conditions": PCSC}
+        assert "Triage Verdict Recorded" in (await _call("record_triage_verdict", arguments))[1]
+        data = _data((await _call("get_triage_history", {"rule_id": "61061", "fields": PCSC_ALERT}, READ))[1])
+        assert data["verdicts"][0]["conditions_met"] is True
+        other = {"data.win.system.providerName": "MsiInstaller"}
+        data = _data((await _call("get_triage_history", {"rule_id": "61061", "fields": other}, READ))[1])
+        assert data["verdicts"] == [] and data["left_out_by_conditions"] == 1
+
+    @pytest.mark.asyncio
+    async def test_a_bad_condition_is_refused(self, server):
+        arguments = {"rule_id": "61061", "verdict": "false_positive", "reason": "r", "agent_id": "003"}
+        conditions = [{"field": "a b", "values": ["x"]}]
+        refused, text = await _call("record_triage_verdict", {**arguments, "conditions": conditions})
+        assert refused and "conditions[1].field" in text
 
 
 class TestStartup:
