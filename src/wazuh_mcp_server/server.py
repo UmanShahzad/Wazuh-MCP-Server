@@ -37,6 +37,7 @@ from wazuh_mcp_server import (
     sigma_rules,
     soc_prompts,
     stix_export,
+    targeted_accounts,
     threat_hunts,
     triage,
 )
@@ -2285,6 +2286,7 @@ READ_SCOPE_TOOLS = frozenset(
         "analyze_security_threat",
         "get_entity_timeline",
         "get_attack_chains",
+        "get_targeted_accounts",
         "get_alert_trends",
         "get_alert_geo_distribution",
         "detect_beaconing",
@@ -3233,6 +3235,50 @@ async def handle_tools_list(params: Dict[str, Any], session: MCPSession) -> Dict
                         "minimum": 0,
                         "maximum": 16,
                         "description": "Only count alerts at or above this rule level",
+                    },
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20},
+                },
+                "required": [],
+            },
+        },
+        {
+            "name": "get_targeted_accounts",
+            "description": (
+                "Which accounts are being attacked: every authentication failure in a window grouped by the "
+                "account it was aimed at, with the number of sources, the top source IPs, the hosts, first and "
+                "last seen, and whether the same account then logged in successfully, and from an address that "
+                "was also failing. Also lists the source IPs that failed against the most accounts (password "
+                "spraying). Use it to turn a flood of failed-login alerts into a short list to review. A ranking "
+                "for review, not a verdict. Requires WAZUH_INDEXER_HOST"
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "time_range": {
+                        "type": "string",
+                        "enum": ["1h", "6h", "12h", "24h", "7d", "30d"],
+                        "default": "24h",
+                        "description": "Window ending now. Ignored when start is given",
+                    },
+                    "start": {"type": "string", "description": "Window start, ISO 8601 or date math"},
+                    "end": {"type": "string", "description": "Window end (default now)"},
+                    "agent_id": {"type": "string", "description": "Only logins on this agent"},
+                    "min_failures": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100000,
+                        "default": 5,
+                        "description": "Leave out accounts with fewer failure alerts",
+                    },
+                    "only_with_success": {
+                        "type": "boolean",
+                        "default": False,
+                        "description": "Only accounts that also logged in successfully in the window",
+                    },
+                    "include_machine_accounts": {
+                        "type": "boolean",
+                        "default": False,
+                        "description": "Include Windows computer accounts (names ending in $)",
                     },
                     "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20},
                 },
@@ -5000,6 +5046,30 @@ async def handle_tools_call(params: Dict[str, Any], session: MCPSession) -> Dict
             )
             _success = True
             return _tool_result(f"Attack Chains:\n{json.dumps(result, indent=2, default=str)}")
+
+        elif tool_name == "get_targeted_accounts":
+            start, end = _alert_window(arguments)
+            agent_id = validate_agent_id(arguments.get("agent_id"))
+            min_failures = validate_limit(
+                arguments.get("min_failures"), min_val=1, max_val=100000, default=5, param_name="min_failures"
+            )
+            limit = validate_limit(arguments.get("limit"), min_val=1, max_val=100, default=20)
+            if getattr(wazuh_client, "_indexer_client", None) is None:
+                raise IndexerNotConfiguredError()
+            result = await targeted_accounts.find_targets(
+                wazuh_client,
+                start,
+                end,
+                agent_id=agent_id,
+                min_failures=min_failures,
+                only_with_success=validate_boolean(arguments.get("only_with_success"), False, "only_with_success"),
+                include_machine_accounts=validate_boolean(
+                    arguments.get("include_machine_accounts"), False, "include_machine_accounts"
+                ),
+                limit=limit,
+            )
+            _success = True
+            return _tool_result(f"Targeted Accounts:\n{json.dumps(result, indent=2, default=str)}")
 
         elif tool_name == "get_alert_trends":
             view = arguments.get("view")

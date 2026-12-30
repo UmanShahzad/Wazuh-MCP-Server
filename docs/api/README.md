@@ -1,6 +1,6 @@
 # Tool Reference
 
-Reference for the MCP tools exposed by Wazuh MCP Server 5.4.0, which registers 75 tools (5.3.0 had 61; the [changelog](../../CHANGELOG.md) lists what was added). Seven more are listed only when configured: `lookup_threat_intel` with `WAZUH_THREAT_INTEL=true`, `save_sigma_rule` with `WAZUH_SIGMA_STAGING_DIR`, `export_wazuh_alerts` with `WAZUH_EXPORT_DIR`, `export_stix_indicators` with `WAZUH_EXPORT_DIR` and `WAZUH_STIX_IDENTITY_NAME`, `get_triage_history` and `record_triage_verdict` with `WAZUH_TRIAGE_STORE`, and `list_wazuh_clusters` in multi-cluster mode (see [Multi-cluster routing](#multi-cluster-routing)).
+Reference for the MCP tools exposed by Wazuh MCP Server 5.4.0, which registers 76 tools (5.3.0 had 61; the [changelog](../../CHANGELOG.md) lists what was added). Seven more are listed only when configured: `lookup_threat_intel` with `WAZUH_THREAT_INTEL=true`, `save_sigma_rule` with `WAZUH_SIGMA_STAGING_DIR`, `export_wazuh_alerts` with `WAZUH_EXPORT_DIR`, `export_stix_indicators` with `WAZUH_EXPORT_DIR` and `WAZUH_STIX_IDENTITY_NAME`, `get_triage_history` and `record_triage_verdict` with `WAZUH_TRIAGE_STORE`, and `list_wazuh_clusters` in multi-cluster mode (see [Multi-cluster routing](#multi-cluster-routing)).
 
 Every parameter, type, default and limit on these pages is taken from the server's `tools/list` output and the handler code in `src/wazuh_mcp_server/server.py`. Example outputs were produced by running the real handlers against stubbed Wazuh Manager and Indexer responses.
 
@@ -13,7 +13,7 @@ Supported Wazuh versions: 4.8.0 – 4.14.12 and 5.0.0. Where a tool behaves diff
 | [Alerts](alerts.md) | `alerts` | 7 |
 | [Agents](agents.md) | `agents` | 12 |
 | [Vulnerabilities](vulnerabilities.md) | `vulnerabilities` | 5 |
-| [Security analysis](security-analysis.md) | `analysis`, `web_search`, `threat_intel` | 17 |
+| [Security analysis](security-analysis.md) | `analysis`, `web_search`, `threat_intel` | 18 |
 | [Triage verdicts](triage.md) | `cases` | 2 (listed with `WAZUH_TRIAGE_STORE`) |
 | [Compliance and reporting](compliance-reporting.md) | `compliance` | 6 |
 | [System monitoring](system-monitoring.md) | `system` | 11 (+ `list_wazuh_clusters`) |
@@ -54,6 +54,7 @@ Scope `read` means the tool needs the `wazuh:read` scope; `write` means it needs
 | `analyze_security_threat` | read | Indexer | [security-analysis](security-analysis.md#analyze_security_threat) |
 | `get_entity_timeline` | read | Indexer, Manager API | [security-analysis](security-analysis.md#get_entity_timeline) |
 | `get_attack_chains` | read | Indexer | [security-analysis](security-analysis.md#get_attack_chains) |
+| `get_targeted_accounts` | read | Indexer | [security-analysis](security-analysis.md#get_targeted_accounts) |
 | `get_alert_trends` | read | Indexer | [security-analysis](security-analysis.md#get_alert_trends) |
 | `get_alert_geo_distribution` | read | Indexer | [security-analysis](security-analysis.md#get_alert_geo_distribution) |
 | `detect_beaconing` | read | Indexer | [security-analysis](security-analysis.md#detect_beaconing) |
