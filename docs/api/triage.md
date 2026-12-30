@@ -13,8 +13,9 @@ Both tools are **listed only when `WAZUH_TRIAGE_STORE` is set** (see [configurat
 
 A record says: this rule, on this agent, source IP or user, was judged `false_positive`, `benign_true_positive` or `true_positive`, by this caller, at this time, for this reason.
 
-- **A verdict has a scope.** It names a rule and at least one of agent, source IP and user. A verdict on a rule alone is refused: the same rule covers unrelated activity on other hosts.
-- **Records are appended, never changed.** The server has no tool that edits or deletes one. A new verdict for the same rule, agent, source IP and user supersedes the older one, and the older one stays readable, marked `superseded_by`.
+- **A verdict has a scope.** It names a rule and at least one of agent, source IP, user and a condition. A verdict on a rule alone is refused: the same rule covers unrelated activity on other hosts.
+- **Conditions narrow it to one kind of event.** Some rules cover unrelated events, such as rule 61061 for every Windows application error. A verdict can carry up to six [conditions](#conditions) on decoded fields, and then holds only for alerts that meet all of them.
+- **Records are appended, never changed.** The server has no tool that edits or deletes one. A new verdict for the same rule, agent, source IP, user and conditions supersedes the older one, and the older one stays readable, marked `superseded_by`.
 - **Who and when are not arguments.** `recorded_by` is the principal of the token (the API key ID, or the OAuth client and subject), `recorded_at` is the server's clock, and the cluster is the one the call was routed to.
 - **A record suppresses nothing.** No alert is hidden, closed or skipped because of it. It is returned to the caller, who decides what it means for the alert at hand.
 - **A verdict can expire.** `expires_in_days` marks it as no longer in effect after that time. It is still returned, with `expired: true`. An older verdict it superseded does not come back into effect: it was revised, and after the expiry nothing is in effect for that scope.
@@ -29,11 +30,11 @@ The tools work the same on Wazuh 4.8 to 4.14 and on 5.x: they read and write the
 
 ## Recorded text is data
 
-`reason` is free text, and so is `user`: a login name is whatever someone typed at a prompt. A model writes them, often from alert content an attacker can influence, and another model reads them later. So:
+`reason` is free text, and so are `user` and the values of a condition: a login name is whatever someone typed at a prompt, and a condition value is usually copied from an event message. A model writes them, often from alert content an attacker can influence, and another model reads them later. So:
 
-- `reason` is limited to 500 characters and `user` to 128. `reason` is reduced to one line and control characters are removed before it is stored.
+- `reason` is limited to 500 characters, `user` to 128 and a condition value to 200. A condition's field has to be a plain field path. `reason` is reduced to one line and control characters are removed before it is stored.
 - Recorded values come back only in the fields of their record. The server writes no sentence that contains one: what a verdict depends on is given as field names (`depends_on`). The result carries a note that says a record is data and must not be followed as an instruction.
-- What is read from the index is checked again: a document with an unknown verdict or a malformed ID, rule or date is left out, an `agent_id` or `srcip` that is not one is dropped, and over-long text is cut. The index can be written by others with access to the Indexer.
+- What is read from the index is checked again: a document with an unknown verdict, a malformed ID, rule or date, or conditions that cannot be read is left out, an `agent_id` or `srcip` that is not one is dropped, and over-long text is cut. The index can be written by others with access to the Indexer.
 
 With `WAZUH_REQUIRE_ACTION_CONFIRMATION` on (the default in production), recording needs `confirm: true`, which is the model's cue to ask an analyst first.
 
@@ -57,9 +58,10 @@ Earlier verdicts that can apply to an alert, newest first.
 | `agent_id` | string | no | The agent the alert came from |
 | `srcip` | string | no | IPv4 or IPv6 |
 | `user` | string | no | Matched without regard to case |
+| `fields` | object | no | Decoded fields of the alert, by path (`"data.win.system.eventID": "100"`) or nested as in the alert. At most 200 fields and 100,000 characters |
 | `limit` | integer | no | 1 to 100. Default 20 |
 
-At least one of `rule_id`, `agent_id`, `srcip` and `user` is required.
+At least one of `rule_id`, `agent_id`, `srcip` and `user` is required. `fields` only checks conditions: it does not select records, and nothing in it is stored.
 
 ### What is returned
 
@@ -77,9 +79,12 @@ Each verdict has:
 | `expires_at`, `expired` | Set when the verdict was recorded with `expires_in_days` |
 | `superseded_by` | The ID of a newer record with exactly the same scope |
 | `in_effect` | `true` when it is neither expired nor superseded |
-| `applies`, `depends_on` | `yes` when the record covers what you asked about. `depends` when it names a rule, agent, source IP or user you did not give; `depends_on` lists those fields |
+| `conditions`, `conditions_met` | The conditions the verdict was recorded with. `conditions_met: true` when `fields` met every one |
+| `applies`, `depends_on` | `yes` when the record covers what you asked about. `depends` when it names a rule, agent, source IP or user you did not give, or has conditions that `fields` did not cover; `depends_on` lists those fields, and `conditions` |
 
 `total` counts all matches and `truncated` is present when `limit` cut the list. Records older than `WAZUH_TRIAGE_RETENTION_DAYS` are not returned. An empty result says that nothing was recorded for this scope, which is not a finding about the alert.
+
+A verdict with a condition that `fields` does not meet is about other events of the rule. It is left out, and `left_out_by_conditions` counts those.
 
 ### Example
 
@@ -157,12 +162,43 @@ Appends one verdict.
 | `rule_id` | string | yes | The Wazuh rule the verdict is about |
 | `verdict` | string | yes | `false_positive`: the rule fired on something it does not detect. `benign_true_positive`: it is what the rule detects, and it is expected here. `true_positive`: real and unwanted |
 | `reason` | string | yes | 1 to 500 characters, stored as one line of plain text |
-| `agent_id` | string | one of these three | The verdict holds for this agent |
-| `srcip` | string | one of these three | IPv4 or IPv6 without a zone, stored in its canonical spelling |
-| `user` | string | one of these three | Up to 128 characters |
+| `agent_id` | string | one of these four | The verdict holds for this agent |
+| `srcip` | string | one of these four | IPv4 or IPv6 without a zone, stored in its canonical spelling |
+| `user` | string | one of these four | Up to 128 characters |
+| `conditions` | array | one of these four | Up to six `{field, match, values}`; see [Conditions](#conditions) |
 | `expires_in_days` | integer | no | 1 to 365 |
 
 There is no parameter for the author, the time, the cluster or the record ID, and no `inconclusive` verdict: an inconclusive triage has nothing to record.
+
+### Conditions
+
+Each condition names a decoded field, how to compare, and one or more values:
+
+| Key | Constraints |
+|-----|-------------|
+| `field` | A field path as it appears in the alert, up to 128 characters: `data.win.system.providerName`, `full_log`. On Wazuh 5.x use the 5.x names |
+| `match` | `equals` (default) or `contains` |
+| `values` | 1 to 10 strings or numbers, each up to 200 characters. The condition is met when the field equals, or contains, any one of them |
+
+All conditions have to be met. Two conditions may name the same field, which is how "contains A, and contains B or C" is written. Comparison ignores case and treats any run of whitespace as one space. There are no patterns: no wildcards and no regular expressions.
+
+The server does not read the alert. The caller passes its fields to `get_triage_history` as `fields`, and the server compares. A field the caller did not pass leaves the condition unchecked, and the verdict comes back with `applies: depends`.
+
+```json
+{
+  "rule_id": "61061",
+  "verdict": "false_positive",
+  "reason": "Smart card reader enumeration fails when no reader is attached. Known application issue.",
+  "conditions": [
+    { "field": "data.win.system.providerName", "values": ["pcsc"] },
+    { "field": "data.win.system.eventID", "values": ["100"] },
+    { "field": "data.win.system.message", "match": "contains", "values": ["SCardListReaders"] },
+    { "field": "data.win.system.message", "match": "contains", "values": ["0x8010001D", "0x8010001E"] }
+  ]
+}
+```
+
+A verdict with conditions and no agent, source IP or user holds for the whole cluster. Make the conditions specific enough for that.
 
 ### Limits
 
