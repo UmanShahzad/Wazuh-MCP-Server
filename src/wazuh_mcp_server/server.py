@@ -47,6 +47,7 @@ from wazuh_mcp_server.attack_chains import find_chains as find_attack_chains
 from wazuh_mcp_server.attack_chains import load_weights as load_attack_weights
 from wazuh_mcp_server.auth import create_access_token
 from wazuh_mcp_server.config import WazuhConfig, get_config, validate_positive_int
+from wazuh_mcp_server.credential_exposure import CredentialExposure
 from wazuh_mcp_server.entity_timeline import build_timeline as build_entity_timeline
 from wazuh_mcp_server.entity_timeline import clean_entity
 from wazuh_mcp_server.fim_events import MAX_WINDOW as FIM_MAX_WINDOW
@@ -2222,6 +2223,22 @@ def _inventory_select(arguments: Dict[str, Any]) -> Optional[List[str]]:
     return list(dict.fromkeys(value))
 
 
+def _configured_providers(value: Any, configured: List[str]) -> Optional[List[str]]:
+    """The providers argument of an external lookup: None for all, or a subset of the configured ones."""
+    if value is None:
+        return None
+    if not isinstance(value, list) or not value:
+        raise ToolValidationError("providers", "must be a non-empty list")
+    unknown = [p for p in value if p not in configured]
+    if unknown:
+        raise ToolValidationError(
+            "providers",
+            f"not configured on this server: {', '.join(map(str, unknown))}",
+            f"Configured: {', '.join(configured)}",
+        )
+    return list(dict.fromkeys(value))
+
+
 # time_range values as OpenSearch date math
 _TIMELINE_RANGES = {"1h": "1h", "6h": "6h", "12h": "12h", "24h": "24h", "1d": "24h", "7d": "7d", "30d": "30d"}
 
@@ -2233,9 +2250,12 @@ attack_chain_weights = load_attack_weights()
 
 # External threat-intel lookups (off unless WAZUH_THREAT_INTEL=true); bad settings stop startup here
 threat_intel = ThreatIntel.from_env()
+# Breach and stealer-log lookups of the operator's own domains (off unless WAZUH_EXPOSURE_LOOKUP=true)
+credential_exposure = CredentialExposure.from_env()
 
-# Masking of the organisation's own identifiers in results (off unless WAZUH_MASK_OUTPUT=internal)
-output_masker = Masker.from_env()
+# Masking of the organisation's own identifiers in results (off unless WAZUH_MASK_OUTPUT=internal).
+# A domain search lists addresses, so the domains it covers are masked too.
+output_masker = Masker.from_env(credential_exposure.domains if credential_exposure.enabled else ())
 if output_masker is not None:
     import wazuh_mcp_server.gcf_format as _gcf_format
 
@@ -2297,6 +2317,7 @@ READ_SCOPE_TOOLS = frozenset(
         "get_triage_history",
         "search_external_context",
         "lookup_threat_intel",
+        "lookup_credential_exposure",
         "perform_risk_assessment",
         "get_top_security_threats",
         "generate_security_report",
@@ -3781,6 +3802,32 @@ async def handle_tools_list(params: Dict[str, Any], session: MCPSession) -> Dict
                                 "misp",
                             ],
                         },
+                        "description": "Ask only these of the configured providers (default all configured)",
+                    },
+                },
+                "required": ["indicator"],
+            },
+        },
+        {
+            "name": "lookup_credential_exposure",
+            "description": (
+                "Check whether credentials of one of YOUR OWN users or domains showed up in a known breach or in "
+                "stealer logs, with Have I Been Pwned. The address or domain is SENT TO THAT SERVICE. Only domains "
+                "the operator lists as their own are looked up; anything else is refused. Returns breach names, "
+                "dates and data classes, never a password. not_found is not proof of safety, and a check marked "
+                "error or not_checked says nothing. Use it when investigating a compromised account, not for the "
+                "addresses of outsiders"
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "indicator": {
+                        "type": "string",
+                        "description": "An e-mail address or a domain of your organisation",
+                    },
+                    "providers": {
+                        "type": "array",
+                        "items": {"type": "string", "enum": ["hibp"]},
                         "description": "Ask only these of the configured providers (default all configured)",
                     },
                 },
@@ -5428,21 +5475,20 @@ async def handle_tools_call(params: Dict[str, Any], session: MCPSession) -> Dict
                 )
             indicator_type = validate_indicator_type(arguments.get("indicator_type"))
             indicator = validate_indicator(arguments.get("indicator"), indicator_type)
-            providers = arguments.get("providers")
-            if providers is not None:
-                if not isinstance(providers, list) or not providers:
-                    raise ToolValidationError("providers", "must be a non-empty list")
-                unknown = [p for p in providers if p not in threat_intel.providers]
-                if unknown:
-                    raise ToolValidationError(
-                        "providers",
-                        f"not configured on this server: {', '.join(map(str, unknown))}",
-                        f"Configured: {', '.join(threat_intel.providers)}",
-                    )
-                providers = list(dict.fromkeys(providers))
+            providers = _configured_providers(arguments.get("providers"), threat_intel.providers)
             result = await threat_intel.lookup(indicator_type, indicator, providers)
             _success = True
             return _tool_result(f"Threat Intelligence:\n{json.dumps(result, indent=2, default=str)}")
+
+        elif tool_name == "lookup_credential_exposure":
+            if not credential_exposure.enabled:
+                raise ToolValidationError(
+                    "indicator", "exposure lookups are off", "An operator sets WAZUH_EXPOSURE_LOOKUP=true to allow them"
+                )
+            providers = _configured_providers(arguments.get("providers"), credential_exposure.providers)
+            result = await credential_exposure.lookup(arguments.get("indicator"), providers)
+            _success = True
+            return _tool_result(f"Credential Exposure:\n{json.dumps(result, indent=2, default=str)}")
 
         elif tool_name == "perform_risk_assessment":
             agent_id = validate_agent_id(arguments.get("agent_id"))

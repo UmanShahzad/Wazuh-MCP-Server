@@ -76,7 +76,8 @@ Wazuh-MCP-Server/
 │   ├── output_masking.py   # Optional masking of internal identifiers in tool output
 │   ├── completeness.py     # Completeness notices for partial results
 │   ├── <feature>.py        # One module per tool family: fim_events, alert_trends, alert_export, entity_timeline,
-│   │                       # attack_chains, threat_hunts, sigma_rules, ruleset, threat_intel, vuln_intel,
+│   │                       # attack_chains, threat_hunts, sigma_rules, ruleset, threat_intel,
+│   │                       # credential_exposure, vuln_intel,
 │   │                       # vuln_pipeline, software_inventory, process_inventory, index_schema, soc_prompts
 │   └── api/                # Wazuh Manager and Indexer clients
 ├── tests/integration/      # Test suite (protocol, auth, OAuth, tools, active response, resilience)

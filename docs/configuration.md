@@ -13,7 +13,7 @@ Every environment variable the server reads, with its default, validation and ef
 
 ### Startup validation
 
-Invalid values stop the server at startup: it logs the error and exits with a non-zero status. The checks cover port ranges, positive integers, `ENVIRONMENT`, `AUTH_MODE`, boolean spelling, toolset names, `MAX_MEMORY_MB`, `WAZUH_CA_BUNDLE`, the active-response undo command names, the `OAUTH_IDP_*` settings, `WAZUH_API_VERSION`, the `WAZUH_ATTACK_*` weights, `MCP_STDIO_SCOPES`, the `WAZUH_VULN_*`, `WAZUH_THREAT_INTEL_*` and `WAZUH_MASK_*` settings, `WAZUH_SIGMA_STAGING_DIR` and `WAZUH_EXPORT_DIR` (each must be an existing writable directory), the `WAZUH_TRIAGE_*` settings, `OPS_ALLOWED_IPS`, a `WAZUH_HOST`/`WAZUH_INDEXER_HOST` that contains a port or path, the clusters file and, in production, `AUTH_SECRET_KEY`. Each table below lists the checks that apply to that variable.
+Invalid values stop the server at startup: it logs the error and exits with a non-zero status. The checks cover port ranges, positive integers, `ENVIRONMENT`, `AUTH_MODE`, boolean spelling, toolset names, `MAX_MEMORY_MB`, `WAZUH_CA_BUNDLE`, the active-response undo command names, the `OAUTH_IDP_*` settings, `WAZUH_API_VERSION`, the `WAZUH_ATTACK_*` weights, `MCP_STDIO_SCOPES`, the `WAZUH_VULN_*`, `WAZUH_THREAT_INTEL_*`, `WAZUH_EXPOSURE_*` and `WAZUH_MASK_*` settings, `WAZUH_SIGMA_STAGING_DIR` and `WAZUH_EXPORT_DIR` (each must be an existing writable directory), the `WAZUH_TRIAGE_*` settings, `OPS_ALLOWED_IPS`, a `WAZUH_HOST`/`WAZUH_INDEXER_HOST` that contains a port or path, the clusters file and, in production, `AUTH_SECRET_KEY`. Each table below lists the checks that apply to that variable.
 
 `WAZUH_HOST`, `WAZUH_USER` and `WAZUH_PASS` must be non-empty: if any is missing, startup fails with `Required Wazuh Manager settings are not set: <names>`. Whether the Manager is reachable and the credentials are valid is not checked at startup; a wrong host or password shows up on the first tool call (see [Troubleshooting](TROUBLESHOOTING.md#tool-calls-fail-with-connection-errors)).
 
@@ -270,8 +270,8 @@ With `REDIS_URL` set, the server starts even if Redis is unreachable. While Redi
 How tool exposure works:
 
 - **Hidden tools** are removed from `tools/list`. A `tools/call` for one returns an `isError` result: `Tool '<name>' is disabled on this server`. Scope filtering still applies to the tools that remain.
-- **Catalogue size:** the full catalogue of 77 tools is about 64 KB of JSON (65 KB with `lookup_threat_intel`) and is sent to the model with every request. Trimming it helps small local models most; see [Local LLMs](LOCAL_LLM.md).
-- **External traffic:** `web_search` (`search_external_context`) and `threat_intel` (`lookup_threat_intel`, listed only when `WAZUH_THREAT_INTEL=true`) are the toolsets that send data outside your network. Vulnerability intelligence downloads two public feeds but sends nothing. Drop them for air-gapped deployments.
+- **Catalogue size:** the full catalogue of 77 tools is about 64 KB of JSON (about 1 KB more each with `lookup_threat_intel` and `lookup_credential_exposure`) and is sent to the model with every request. Trimming it helps small local models most; see [Local LLMs](LOCAL_LLM.md).
+- **External traffic:** `web_search` (`search_external_context`) and `threat_intel` (`lookup_threat_intel`, listed only when `WAZUH_THREAT_INTEL=true`, and `lookup_credential_exposure`, listed only when `WAZUH_EXPOSURE_LOOKUP=true`) are the toolsets that send data outside your network. Vulnerability intelligence downloads two public feeds but sends nothing. Drop them for air-gapped deployments.
 - **Annotations and schemas:** every tool carries MCP tool annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) and a closed input schema (`additionalProperties: false`). Annotations are hints for clients; the server still enforces authorization by scope.
 
 ## Triage verdicts
@@ -460,6 +460,27 @@ This server does the same when you set it up. It is off by default: without `WAZ
 | `WAZUH_VULN_INTEL_VERIFY_SSL` | `true` | *Strict.* Verify the TLS certificate of the feed URLs |
 
 With `WAZUH_VULN_INTEL=true` the server downloads both feeds whole and looks CVEs up locally: no CVE id, host name or other data from your Wazuh is sent. The container needs outbound HTTPS to `www.cisa.gov` and `epss.empiricalsecurity.com` (it redirects to the dated file on the same host), or the two URLs pointed at an internal mirror or a mounted file. The feeds take about 2 MB and 3 MB to download and about 10 MB of memory once loaded.
+
+### Credential exposure lookups
+
+`lookup_credential_exposure` asks Have I Been Pwned (HIBP) whether an e-mail address or a domain is in a known breach or in stealer logs. It sends the identifiers of **your own users** to a third party, so it is off and unlisted until an operator turns it on, and `WAZUH_THREAT_INTEL=true` does not turn it on. Settings are checked at startup: a missing domain list, a missing key, or a bad value stops the server. A key that does not look like a HIBP key only logs a warning.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `WAZUH_EXPOSURE_LOOKUP` | `false` | Lists `lookup_credential_exposure` and allows lookups |
+| `WAZUH_EXPOSURE_DOMAINS` | *(none)* | Required: comma-separated domains that are yours, e.g. `corp.example`. Their subdomains are included. Anything else is refused before a request is made. List only domains that are entirely yours: a shared suffix such as `co.uk` would open the lookup to everyone under it |
+| `HIBP_API_KEY` | *(none)* | Required: a HIBP API key (32 hexadecimal characters). Needs a paid HIBP subscription |
+| `HIBP_STEALER_LOGS` | `false` | Also search stealer logs. Needs a HIBP plan that includes them (Pro) and a verified domain. While `false`, results say the stealer logs were not checked |
+| `WAZUH_EXPOSURE_CACHE_HOURS` | `24` | How long answers are kept in memory, 0 to 720. A result with a failed check is not cached, nor is a domain result without breach dates |
+
+Before you turn it on:
+
+- **Verify your domains with HIBP.** A domain search, and any stealer-log search, works only for a domain verified on the HIBP dashboard of the key's account. Otherwise HIBP refuses and the tool reports an error. A breach search by address needs no verification.
+- **What is sent.** The address or domain that was asked for, to `haveibeenpwned.com`, with the key in a request header. A domain search also downloads HIBP's public list of breaches for the dates; that request says nothing about you.
+- **What is never returned.** Passwords, hashes and session tokens. HIBP does not send any, and a result is built only from breach names, dates, data classes, counts, addresses under your domains and site names.
+- **Privacy.** Results say which of your users were in which breach. Decide who may see that: every token with `wazuh:read` can call the tool while it is on. Hide it with `WAZUH_DISABLED_TOOLS`, or leave `threat_intel` out of `WAZUH_TOOLSETS`.
+- **Masking.** With `WAZUH_MASK_OUTPUT=internal`, the domains in `WAZUH_EXPOSURE_DOMAINS` are masked like those in `WAZUH_MASK_DOMAINS`. A masked address from an earlier result can be passed as the argument.
+- **Audit.** Every lookup, answered from the cache or not, is written to the audit log with the provider, type and address or domain. The key is never logged.
 
 ### External threat intelligence
 

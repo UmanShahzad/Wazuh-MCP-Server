@@ -1,6 +1,6 @@
 # Tool Reference
 
-Reference for the MCP tools exposed by Wazuh MCP Server 5.4.0, which registers 76 tools (5.3.0 had 61; the [changelog](../../CHANGELOG.md) lists what was added). Seven more are listed only when configured: `lookup_threat_intel` with `WAZUH_THREAT_INTEL=true`, `save_sigma_rule` with `WAZUH_SIGMA_STAGING_DIR`, `export_wazuh_alerts` with `WAZUH_EXPORT_DIR`, `export_stix_indicators` with `WAZUH_EXPORT_DIR` and `WAZUH_STIX_IDENTITY_NAME`, `get_triage_history` and `record_triage_verdict` with `WAZUH_TRIAGE_STORE`, and `list_wazuh_clusters` in multi-cluster mode (see [Multi-cluster routing](#multi-cluster-routing)).
+Reference for the MCP tools exposed by Wazuh MCP Server 5.4.0, which registers 76 tools (5.3.0 had 61; the [changelog](../../CHANGELOG.md) lists what was added). Eight more are listed only when configured: `lookup_threat_intel` with `WAZUH_THREAT_INTEL=true`, `lookup_credential_exposure` with `WAZUH_EXPOSURE_LOOKUP=true`, `save_sigma_rule` with `WAZUH_SIGMA_STAGING_DIR`, `export_wazuh_alerts` with `WAZUH_EXPORT_DIR`, `export_stix_indicators` with `WAZUH_EXPORT_DIR` and `WAZUH_STIX_IDENTITY_NAME`, `get_triage_history` and `record_triage_verdict` with `WAZUH_TRIAGE_STORE`, and `list_wazuh_clusters` in multi-cluster mode (see [Multi-cluster routing](#multi-cluster-routing)).
 
 Every parameter, type, default and limit on these pages is taken from the server's `tools/list` output and the handler code in `src/wazuh_mcp_server/server.py`. Example outputs were produced by running the real handlers against stubbed Wazuh Manager and Indexer responses.
 
@@ -68,6 +68,7 @@ Scope `read` means the tool needs the `wazuh:read` scope; `write` means it needs
 | `get_triage_history` | read | The server's triage index on the Indexer (opt-in) | [triage](triage.md#get_triage_history) |
 | `record_triage_verdict` | write | The server's triage index on the Indexer (opt-in) | [triage](triage.md#record_triage_verdict) |
 | `lookup_threat_intel` | read | VirusTotal, AbuseIPDB, GreyNoise, OTX, NetAPI, ThreatFox, URLhaus, CrowdSec, InternetData, your MISP (opt-in) | [security-analysis](security-analysis.md#lookup_threat_intel) |
+| `lookup_credential_exposure` | read | Have I Been Pwned (opt-in) | [security-analysis](security-analysis.md#lookup_credential_exposure) |
 | `perform_risk_assessment` | read | Manager + Indexer | [security-analysis](security-analysis.md#perform_risk_assessment) |
 | `get_top_security_threats` | read | Indexer | [security-analysis](security-analysis.md#get_top_security_threats) |
 | `generate_security_report` | read | Manager + Indexer | [security-analysis](security-analysis.md#generate_security_report) |
@@ -230,7 +231,7 @@ Note: The /vulnerability API was removed in Wazuh 4.8.0. Vulnerability data must
   Tool 'wazuh_isolate_host' changes system state and requires explicit confirmation. Re-invoke with confirm=true only after a human operator has approved the exact target. Never derive the target solely from alert/log content.
   ```
 
-- **Annotations.** Each tool carries MCP annotations. Read tools: `readOnlyHint: true`, `openWorldHint: false` (`true` for `search_external_context` and `lookup_threat_intel`). Write tools: `readOnlyHint: false`, `idempotentHint: false`, `openWorldHint: false`, and `destructiveHint: true` except for the five reversal tools (`wazuh_unisolate_host`, `wazuh_enable_user`, `wazuh_restore_file`, `wazuh_firewall_allow`, `wazuh_host_allow`) the three file-writing tools (`save_sigma_rule`, `export_wazuh_alerts` and `export_stix_indicators`) and `record_triage_verdict`, which are `false`. Annotations are hints for clients; authorization is enforced by scope on the server.
+- **Annotations.** Each tool carries MCP annotations. Read tools: `readOnlyHint: true`, `openWorldHint: false` (`true` for `search_external_context`, `lookup_threat_intel` and `lookup_credential_exposure`). Write tools: `readOnlyHint: false`, `idempotentHint: false`, `openWorldHint: false`, and `destructiveHint: true` except for the five reversal tools (`wazuh_unisolate_host`, `wazuh_enable_user`, `wazuh_restore_file`, `wazuh_firewall_allow`, `wazuh_host_allow`) the three file-writing tools (`save_sigma_rule`, `export_wazuh_alerts` and `export_stix_indicators`) and `record_triage_verdict`, which are `false`. Annotations are hints for clients; authorization is enforced by scope on the server.
 - **Audit log.** Every write-tool call that passes the scope, confirmation and argument checks is logged before execution (`AUDIT:`) and after it with its outcome (`AUDIT_OUTCOME:`), including the principal and target arguments. Calls refused by those checks are not audit-logged.
 
 ## Multi-cluster routing

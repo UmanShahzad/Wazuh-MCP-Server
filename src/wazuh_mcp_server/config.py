@@ -541,6 +541,9 @@ class ServerConfig:
         if not env_bool("WAZUH_THREAT_INTEL", False):
             # The only tool that sends indicators to third parties stays unlisted until switched on
             enabled_tools = enabled_tools - {"lookup_threat_intel"}
+        if not env_bool("WAZUH_EXPOSURE_LOOKUP", False):
+            # Sends the organisation's own addresses to a third party, so it has a switch of its own
+            enabled_tools = enabled_tools - {"lookup_credential_exposure"}
         if not os.getenv("WAZUH_SIGMA_STAGING_DIR", "").strip():
             # Nowhere to write to: the one tool that writes a file on this server stays unlisted
             enabled_tools = enabled_tools - {"save_sigma_rule"}

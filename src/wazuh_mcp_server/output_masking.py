@@ -32,7 +32,7 @@ import os
 import re
 import secrets
 from collections import OrderedDict
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, Iterable, List, Optional, Set
 
 from wazuh_mcp_server.config import ConfigurationError
 
@@ -146,12 +146,19 @@ class Masker:
         self._key = key
         self._domains = sorted({d.lower().strip(".") for d in domains}, key=len, reverse=True)
         self._domain_pattern: Optional[re.Pattern] = None
+        self._address_pattern: Optional[re.Pattern] = None
         if self._domains:
             names = "|".join(re.escape(d) for d in self._domains)
             # The local part of an e-mail address is found by looking back from the match, not by
             # an optional prefix in the pattern: that prefix was retried from every position of a
             # long run of %41%41... and took seconds on one URL-encoded log line.
             self._domain_pattern = re.compile(rf"(?i)(?<![\w.-])((?:[a-z0-9-]+\.)*(?:{names}))(?![\w-]|\.[a-z0-9])")
+            # A value that is an address and nothing else may use every character an address can
+            # (o'brien@): in running text those end the name, and masking brien@ alone would show
+            # the rest and give the token of somebody else.
+            self._address_pattern = re.compile(
+                rf"(?i)[a-z0-9.!#$%&'*+/=?^_`{{|}}~-]{{1,{MAX_LOCAL_PART}}}@(?:[a-z0-9-]+\.)*(?:{names})"
+            )
         self._known: "OrderedDict[str, str]" = OrderedDict()  # casefolded name -> kind
         self._known_pattern: Optional[re.Pattern] = None
         self._known_changed = False
@@ -161,8 +168,10 @@ class Masker:
         self._originals: "OrderedDict[str, str]" = OrderedDict()  # token -> value
 
     @classmethod
-    def from_env(cls) -> Optional["Masker"]:
-        """The masker the environment asks for, or None when masking is off."""
+    def from_env(cls, own_domains: Iterable[str] = ()) -> Optional["Masker"]:
+        """The masker the environment asks for, or None when masking is off.
+
+        own_domains are masked like those in WAZUH_MASK_DOMAINS."""
         mode = os.getenv("WAZUH_MASK_OUTPUT", "off").strip().lower() or "off"
         if mode not in MODES:
             raise ConfigurationError(f"WAZUH_MASK_OUTPUT: '{mode}' is not one of {', '.join(MODES)}")
@@ -179,6 +188,7 @@ class Masker:
         for item in domains:
             if not _DOMAIN.fullmatch(item.lower().strip(".")):
                 raise ConfigurationError(f"WAZUH_MASK_DOMAINS: '{item}' is not a domain such as corp.example")
+        domains.extend(own_domains)
         raw = os.getenv("WAZUH_MASK_KEY", "")
         if raw and len(raw) < 16:
             raise ConfigurationError("WAZUH_MASK_KEY: needs at least 16 characters")
@@ -272,6 +282,8 @@ class Masker:
         agent, but user names are not: see _masked."""
         if not text:
             return text
+        if self._address_pattern is not None and self._address_pattern.fullmatch(text):
+            return self._token("email", text)
 
         def address(match: "re.Match") -> str:
             found = match.group(0)

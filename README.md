@@ -87,7 +87,7 @@ One container between your MCP client and Wazuh. It holds the Wazuh credentials,
 | **Operations** | Docker Compose, a multi-arch image, PyPI, and [Kubernetes manifests](https://github.com/alokemajumder/Wazuh-MCP-Server/blob/main/deploy/kubernetes). Prometheus metrics with a [Grafana dashboard](https://github.com/alokemajumder/Wazuh-MCP-Server/blob/main/docs/OPERATIONS.md#grafana-dashboard), optional Redis for multi-instance sessions, and optional multi-cluster routing. |
 | **Local models** | A vLLM + Open WebUI stack (`compose.local-llm.yml`), toolset filtering for small models, and a tool-selection eval to check a model before you rely on it. |
 
-**What can reach outside your network.** Three features, all off until you turn them on: `search_external_context` sends its query to You.com; `lookup_threat_intel` (`WAZUH_THREAT_INTEL=true`) sends an indicator to VirusTotal and the other threat-intel services you configure, but never a private address or an internal name; and vulnerability intelligence (`WAZUH_VULN_INTEL=true`) downloads the public CISA KEV and FIRST EPSS files without sending anything about your environment.
+**What can reach outside your network.** Four features, all off until you turn them on: `search_external_context` sends its query to You.com; `lookup_threat_intel` (`WAZUH_THREAT_INTEL=true`) sends an indicator to VirusTotal and the other threat-intel services you configure, but never a private address or an internal name; `lookup_credential_exposure` (`WAZUH_EXPOSURE_LOOKUP=true`) sends an e-mail address or domain of your own organisation, and only of the domains you list, to Have I Been Pwned; and vulnerability intelligence (`WAZUH_VULN_INTEL=true`) downloads the public CISA KEV and FIRST EPSS files without sending anything about your environment.
 
 **Protocol.** Streamable HTTP at `/mcp`, or stdio for clients that start the server themselves ([Run over stdio](#run-over-stdio)). Serves MCP revision 2026-07-28 (stateless requests) and the `initialize` handshake for 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05. The legacy HTTP+SSE endpoint `/sse` returns `410 Gone`.
 
@@ -212,7 +212,7 @@ For smaller models, expose fewer tools with `WAZUH_TOOLSETS` / `WAZUH_DISABLED_T
 
 ## Tools
 
-77 tools (78 with `WAZUH_THREAT_INTEL=true`), grouped into toolsets that can be enabled with `WAZUH_TOOLSETS` (comma-separated; default all). **R** = `wazuh:read`, **W** = `wazuh:write`.
+77 tools (one more each with `WAZUH_THREAT_INTEL=true` and `WAZUH_EXPOSURE_LOOKUP=true`), grouped into toolsets that can be enabled with `WAZUH_TOOLSETS` (comma-separated; default all). **R** = `wazuh:read`, **W** = `wazuh:write`.
 
 | Toolset | Count | Tools |
 |---------|-------|-------|
@@ -221,7 +221,7 @@ For smaller models, expose fewer tools with `WAZUH_TOOLSETS` / `WAZUH_DISABLED_T
 | `vulnerabilities` | 5 R | `get_wazuh_vulnerabilities`, `get_wazuh_critical_vulnerabilities`, `get_wazuh_vulnerability_summary`, `get_vulnerability_priorities` (CISA KEV / FIRST EPSS ranking, off unless `WAZUH_VULN_INTEL=true`), `check_vulnerability_pipeline` (tells "no vulnerabilities" from "not scanned") |
 | `analysis` | 14 R, 2 W | `analyze_security_threat`, `get_entity_timeline` (one IP, agent or user in time order), `get_attack_chains` (ATT&CK tactic progression per agent, IP or user), `get_targeted_accounts` (accounts under login attack, their sources, and whether a login then succeeded), `get_alert_trends` (timeline, window comparison, baseline, weekday by hour heatmap), `get_alert_geo_distribution`, `detect_beaconing`, `run_threat_hunt` (named hunts for common attack techniques), `draft_sigma_rule`, `test_sigma_rule` and `save_sigma_rule` (Sigma rule drafts: written from alerts, validated, run against your data, staged for review; W, listed only with `WAZUH_SIGMA_STAGING_DIR`), `export_stix_indicators` (indicators to a STIX 2.1 bundle file for MISP, OpenCTI or another team; W, listed only with `WAZUH_EXPORT_DIR` and `WAZUH_STIX_IDENTITY_NAME`), `check_ioc_reputation`, `perform_risk_assessment`, `get_top_security_threats`, `generate_security_report` |
 | `web_search` | 1 R | `search_external_context` — You.com web search; returns a "not enabled" result unless `YDC_API_KEY` is set |
-| `threat_intel` | 1 R | `lookup_threat_intel` — looks an IP, domain, hash or URL up with VirusTotal (default), and optionally AbuseIPDB, GreyNoise, AlienVault OTX, NetAPI, ThreatFox, URLhaus, CrowdSec, InternetData and your own MISP. Listed only when `WAZUH_THREAT_INTEL=true`; private IPs and internal names are never sent |
+| `threat_intel` | 2 R | `lookup_threat_intel` — looks an IP, domain, hash or URL up with VirusTotal (default), and optionally AbuseIPDB, GreyNoise, AlienVault OTX, NetAPI, ThreatFox, URLhaus, CrowdSec, InternetData and your own MISP. Listed only when `WAZUH_THREAT_INTEL=true`; private IPs and internal names are never sent. `lookup_credential_exposure` — whether one of your own addresses or domains is in a known breach or in stealer logs (Have I Been Pwned). Listed only when `WAZUH_EXPOSURE_LOOKUP=true`; never returns a password |
 | `cases` | 1 R, 1 W | `get_triage_history` and `record_triage_verdict`: verdicts from earlier triage (false positive, benign, true positive) for a rule on an agent, source IP or user, kept in an index on the Indexer so the next session can read them. Appended, attributed, never changed. Listed only with `WAZUH_TRIAGE_STORE` |
 | `compliance` | 6 R | `run_compliance_check` (PCI-DSS, HIPAA, SOX, GDPR, NIST, ISO27001), `get_iso27001_dashboard`, `get_iso27001_control_detail`, `get_iso27001_gap_analysis`, `get_iso27001_alerts`, `get_sca_policy_checks` |
 | `system` | 13 R | `get_wazuh_statistics`, `get_wazuh_weekly_stats`, `get_wazuh_cluster_health`, `get_wazuh_cluster_nodes`, `get_wazuh_rules_summary`, `search_wazuh_rules`, `search_wazuh_decoders`, `get_wazuh_remoted_stats`, `get_wazuh_log_collector_stats`, `search_wazuh_manager_logs`, `get_wazuh_manager_error_logs`, `validate_wazuh_connection`, `check_index_schema` — Indexer fields the tools depend on |
@@ -229,10 +229,10 @@ For smaller models, expose fewer tools with `WAZUH_TOOLSETS` / `WAZUH_DISABLED_T
 | `response` — rollback | 5 W | `wazuh_unisolate_host`, `wazuh_enable_user`, `wazuh_restore_file`, `wazuh_firewall_allow`, `wazuh_host_allow` |
 | `response` — verification | 5 R | `wazuh_check_blocked_ip`, `wazuh_check_agent_isolation`, `wazuh_check_process`, `wazuh_check_user_status`, `wazuh_check_file_quarantine` |
 
-- Totals by default: 63 read tools (64 with threat intel on) and 14 write tools. `save_sigma_rule`, `export_wazuh_alerts` and `export_stix_indicators` are three more write tools, each listed only when configured. `WAZUH_TRIAGE_STORE` adds one read and one write tool. Tokens without `wazuh:write` do not see the write tools in `tools/list`.
+- Totals by default: 63 read tools (one more each with threat intel and exposure lookups on) and 14 write tools. `save_sigma_rule`, `export_wazuh_alerts` and `export_stix_indicators` are three more write tools, each listed only when configured. `WAZUH_TRIAGE_STORE` adds one read and one write tool. Tokens without `wazuh:write` do not see the write tools in `tools/list`.
 - In multi-cluster mode one more tool, `list_wazuh_clusters` (`system`, read), is added and every tool accepts an optional `cluster_id`.
 - `WAZUH_DISABLED_TOOLS` hides individual tools. Hidden tools are removed from `tools/list` and refused by `tools/call`; unknown toolset or tool names stop the server at startup.
-- Every tool carries MCP annotations derived from its scope: read tools are `readOnlyHint: true`; containment tools are `destructiveHint: true`; rollback tools and the two file-writing tools are `destructiveHint: false`; `search_external_context` and `lookup_threat_intel` are `openWorldHint: true`.
+- Every tool carries MCP annotations derived from its scope: read tools are `readOnlyHint: true`; containment tools are `destructiveHint: true`; rollback tools and the three file-writing tools are `destructiveHint: false`; `search_external_context`, `lookup_threat_intel` and `lookup_credential_exposure` are `openWorldHint: true`.
 - Input schemas are closed (`additionalProperties: false`); undeclared arguments are refused.
 - Timestamp filters accept ISO 8601 or OpenSearch date math (`now-24h`).
 - Prompts: `alert_triage`, `incident_response`, `brute_force_investigation`, `ioc_investigation`, `shift_handover`, `security_investigation`, `threat_hunt`, `compliance_audit`, `vulnerability_assessment`, `iso27001_assessment`. The first five list only the steps whose tools the session can call and attach the analysis rules (`wazuh://guide/analysis-rules`). See [prompts](https://github.com/alokemajumder/Wazuh-MCP-Server/blob/main/docs/api/prompts.md).
@@ -303,6 +303,7 @@ All settings are environment variables (usually via `.env`). The ones most deplo
 | `YDC_API_KEY` | — | Enables `search_external_context` |
 | `WAZUH_VULN_INTEL` | `false` | Adds CISA KEV and FIRST EPSS data to vulnerability results and enables `get_vulnerability_priorities` |
 | `WAZUH_THREAT_INTEL` | `false` | Lists `lookup_threat_intel`; then `VIRUSTOTAL_API_KEY` is required (see [configuration](docs/configuration.md#external-threat-intelligence)) |
+| `WAZUH_EXPOSURE_LOOKUP` | `false` | Lists `lookup_credential_exposure`; then `WAZUH_EXPOSURE_DOMAINS` and `HIBP_API_KEY` are required (see [configuration](docs/configuration.md#credential-exposure-lookups)) |
 | `WAZUH_MASK_OUTPUT` | `off` | `internal` masks your own IPs, host and user names and domains in tool output (see [masking](docs/configuration.md#masking-internal-identifiers)) |
 | `WAZUH_SIGMA_STAGING_DIR` | — | Existing directory for Sigma rule drafts; lists `save_sigma_rule` |
 | `WAZUH_EXPORT_DIR` | — | Existing directory for alert exports; lists `export_wazuh_alerts` |
@@ -428,6 +429,7 @@ src/wazuh_mcp_server/
 ├── sigma_rules.py         # Sigma rule drafting, validation and conversion
 ├── ruleset.py             # Rule and decoder lookup
 ├── threat_intel.py        # Opt-in external threat-intel lookups
+├── credential_exposure.py # Opt-in breach and stealer-log lookups of your own domains
 ├── vuln_intel.py          # CISA KEV and FIRST EPSS feeds
 ├── vuln_pipeline.py       # Vulnerability detection health check
 ├── software_inventory.py  # Fleet-wide package search
