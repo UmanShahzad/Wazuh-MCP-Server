@@ -64,6 +64,7 @@ TOOLSETS: Dict[str, FrozenSet[str]] = {
             "draft_sigma_rule",
             "test_sigma_rule",
             "save_sigma_rule",
+            "export_stix_indicators",
             "check_ioc_reputation",
             "perform_risk_assessment",
             "get_top_security_threats",
@@ -76,6 +77,9 @@ TOOLSETS: Dict[str, FrozenSet[str]] = {
     # Also sends data off-box (indicators to VirusTotal and the other configured services), and
     # only when WAZUH_THREAT_INTEL=true; listed apart so it can be dropped on its own.
     "threat_intel": frozenset({"lookup_threat_intel"}),
+    # What earlier investigations concluded. Listed only when a store is configured
+    # (WAZUH_TRIAGE_STORE); recording needs the wazuh:write scope.
+    "cases": frozenset({"record_triage_verdict", "get_triage_history"}),
     "compliance": frozenset(
         {
             "run_compliance_check",
@@ -145,8 +149,11 @@ REVERSAL_TOOLS: FrozenSet[str] = frozenset(
     }
 )
 
-# Write tools that only add a file on the server and change nothing in Wazuh.
-ADDITIVE_TOOLS: FrozenSet[str] = frozenset({"save_sigma_rule", "export_wazuh_alerts"})
+# Write tools that only add something of this server's own (a file, a triage record) and change
+# nothing in Wazuh.
+ADDITIVE_TOOLS: FrozenSet[str] = frozenset(
+    {"save_sigma_rule", "export_wazuh_alerts", "export_stix_indicators", "record_triage_verdict"}
+)
 
 # Tools whose results depend on systems outside the Wazuh deployment.
 OPEN_WORLD_TOOLS: FrozenSet[str] = frozenset({"search_external_context", "lookup_threat_intel"})

@@ -127,6 +127,11 @@ The Indexer account needs read access to `wazuh-findings-v5*`, `wazuh-events-v5*
 `wazuh-states-*`, `wazuh-threatintel-rules`, `wazuh-threatintel-decoders` and `wazuh-active-responses*`, and, when
 `WAZUH_AR_REQUEST_STREAM` is set, the `index` action group on that stream.
 
+On any supported version, `WAZUH_TRIAGE_STORE=indexer` adds an index of the server's own
+(`wazuh-mcp-triage`), the `read`, `index` and `create_index` action groups on it and the cluster
+permission `indices:data/write/bulk`. The triage
+tools read and write that index only, so they behave the same on 4.x and 5.x.
+
 ## Where data comes from
 
 | Source | Setting | Data |

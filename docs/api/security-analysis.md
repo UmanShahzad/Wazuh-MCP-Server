@@ -15,6 +15,7 @@ Tools in the `analysis` toolset, plus the two that send data outside the Wazuh d
 | [`draft_sigma_rule`](#draft_sigma_rule) | `analysis` | A Sigma rule drafted from the alerts one rule produced | Indexer |
 | [`test_sigma_rule`](#test_sigma_rule) | `analysis` | Validate a Sigma rule, convert it, and run it over a time window | Indexer |
 | [`save_sigma_rule`](#save_sigma_rule) | `analysis` | Write a valid rule to the staging directory for review (`wazuh:write`) | Server file system |
+| [`export_stix_indicators`](#export_stix_indicators) | `analysis` | Write indicators to a STIX 2.1 bundle file to share (`wazuh:write`, opt-in) | Server file system |
 | [`check_ioc_reputation`](#check_ioc_reputation) | `analysis` | Local sighting count and highest alert level for an indicator | Indexer |
 | [`perform_risk_assessment`](#perform_risk_assessment) | `analysis` | Weighted risk score for one agent or the environment | Manager API + Indexer |
 | [`get_top_security_threats`](#get_top_security_threats) | `analysis` | Rules ranked by severity, volume and spread | Indexer |
@@ -813,6 +814,108 @@ Writes a valid rule to the server's staging directory as `<title>-<first 8 of id
 - Refuses a rule that does not validate or convert, and refuses when the directory already holds 1,000 files.
 - Does not run the rule, and does not contact the Manager or the Indexer to install anything. What happens to a staged file is an operator's decision.
 - Each save is written to the audit log with the rule ID and file names.
+
+## export_stix_indicators
+
+Writes indicators to a STIX 2.1 bundle in the server's export directory. Use it at the end of an investigation, to pass what was found hostile to another team or load it into MISP, OpenCTI or any other STIX 2.1 consumer. The server sends the file nowhere: the result is its name, counts and SHA-256, and passing it on is your step.
+
+- **Scope:** `wazuh:write`. With `WAZUH_REQUIRE_ACTION_CONFIRMATION` on it also needs `confirm: true`, like the other write tools
+- **Listed only when** `WAZUH_EXPORT_DIR` and `WAZUH_STIX_IDENTITY_NAME` are both set (see [configuration](../configuration.md#tool-exposure-and-output))
+- **Data source:** the indicators in the call. Nothing is read from Wazuh and no external service is contacted
+- **Annotations:** `readOnlyHint: false`, `destructiveHint: false`. It changes nothing in Wazuh
+
+### Parameters
+
+| Name | Type | Required | Constraints |
+|------|------|----------|-------------|
+| `title` | string | yes | Name of the report in the bundle. Up to 200 characters |
+| `indicators` | array | yes | 1 to 500 objects: `type` (`ip`, `domain`, `url`, `hash`), `value` (a URL up to 2,048 characters), and optionally `description` (up to 300 characters) |
+| `description` | string | no | What was observed. Up to 2,000 characters |
+| `tlp` | string | no | `clear`, `green`, `amber` (default) or `red` |
+| `confidence` | integer | no | 0 to 100, on the report and every indicator |
+| `valid_days` | integer | no | 1 to 3650. Sets `valid_until` on every indicator. Default: no end |
+| `attack_techniques` | array | no | Up to 10 ATT&CK technique IDs (`T1110`, `T1110.001`) the indicators point to |
+
+There is no parameter for the path or the file name. The server names the file `wazuh-stix-<UTC time>-<random>.json`. Hashes are MD5, SHA-1, SHA-256 or SHA-512.
+
+### What never goes into the file
+
+A bundle is made to leave the organisation, so values that describe your own environment are left out of it:
+
+- private, loopback, link-local, carrier-NAT and reserved addresses, including IPv6 forms that carry such an IPv4 address, and addresses with a zone (`%eth0`);
+- single-label names and names under an internal suffix (`.local`, `.corp`, `.internal`, the others in the built-in list, and `WAZUH_THREAT_INTEL_INTERNAL_DOMAINS`);
+- addresses inside `WAZUH_MASK_NETWORKS` and names under `WAZUH_MASK_DOMAINS`. These two settings are read whether or not output masking is on;
+- URLs with a user name or password, URLs whose host is any of the above, and URLs whose path or query holds any of the above, such as a phishing link with the recipient's address in it;
+- URLs that are not plain ASCII, or contain a space, a backslash, or a percent-encoded host. Clients disagree about how to read those, so the host check cannot be trusted on them. Percent-encode the path and write an international host in its `xn--` form;
+- with `WAZUH_MASK_OUTPUT=internal`, anything the server masks. A model that was shown `masked-host-…` writes that token; the server turns tokens in arguments back into the real name, and the real name is what would be written.
+
+Each one is reported in `dropped` with its position in `indicators`, its type and the reason. The value is not repeated, and a value that is not a valid indicator of its type is refused by position as well. An indicator whose `description` contains such an address or name is dropped too. A `title` or `description` that contains one stops the export, because that text goes into the file as written: reword it and call again. When every indicator is dropped, no file is written.
+
+Free text is checked for addresses and dotted host names, including defanged (`10[.]0[.]0[.]5`), zero-padded and full-width spellings. It errs on the side of refusing: a version number that reads as a private address stops the export. What it cannot recognise is a bare host name (`db01`), a user name, a person or a ticket number, unless output masking is on and the server has seen that name in a result. Read the `title` and `description` before approving the call.
+
+### The file
+
+| Object | Count | Notes |
+|--------|-------|-------|
+| `identity` | 1 | `WAZUH_STIX_IDENTITY_NAME`, class from `WAZUH_STIX_IDENTITY_CLASS` |
+| `marking-definition` | 1 | The TLP marking, with the identifier the STIX 2.1 specification assigns to it. `clear` is written as `TLP:WHITE`: STIX 2.1 defines the marking under that name |
+| `report` | 1 | `title`, `description`, and references to everything below |
+| `indicator` | one per distinct value | `pattern_type: stix`, `indicator_types: ["malicious-activity"]`, `valid_from` the time of the export |
+| `attack-pattern` | one per technique | The ID and a link to attack.mitre.org, without author or marking. A stub: a consumer that has loaded ATT&CK matches it by `external_id` |
+| `relationship` | indicators × techniques | `indicates` |
+
+The report, the indicators and the relationships are created by the identity and carry the marking.
+
+- **Ids.** The identity and the technique stubs are the same objects in every export, with the same id and creation time, so a consumer keeps one of each. Indicators, relationships, the report and the bundle get a new random id on every export, as the specification asks. Exporting a value twice therefore gives two indicator objects with the same pattern; MISP and OpenCTI match indicators by pattern on import.
+- **Indicators are exactly what the caller gave.** The server does not check that a value is hostile. Export what the evidence supports, and set `confidence` accordingly.
+- **Not masked.** `WAZUH_MASK_OUTPUT` applies to what a model reads. The file holds the real public values, which is its purpose.
+- Written under a `.partial` name and renamed when complete. An existing file is never overwritten and the server never deletes one: with 1,000 bundles in the directory, or less than 256 MiB free, the next export is refused. The largest possible bundle (500 indicators, 10 techniques) is about 4 MB. Mode `0640`.
+- **Checked against the OASIS validator.** Bundles pass `stix2-validator` as valid STIX 2.1 and load with the `stix2` library.
+- Each export is logged to the audit log with the file name, the counts, the marking and the principal. The call itself is logged there with its arguments, like every write-tool call.
+
+### Example
+
+```json
+{
+  "name": "export_stix_indicators",
+  "arguments": {
+    "title": "SSH brute force against the VPN gateways",
+    "indicators": [
+      { "type": "ip", "value": "45.155.205.10", "description": "Source of 4,200 failed logins" },
+      { "type": "domain", "value": "update-check.example.net" },
+      { "type": "ip", "value": "10.20.0.14" }
+    ],
+    "tlp": "amber",
+    "confidence": 80,
+    "valid_days": 90,
+    "attack_techniques": ["T1110.001"]
+  }
+}
+```
+
+```json
+{
+  "data": {
+    "file": "wazuh-stix-20261230T120000Z-3fa91c07.json",
+    "directory": "/var/lib/wazuh-mcp/exports",
+    "format": "STIX 2.1 bundle (JSON)",
+    "given": 3,
+    "indicators": 2,
+    "by_type": { "ip": 1, "domain": 1 },
+    "duplicates": 0,
+    "dropped": [
+      { "position": 3, "type": "ip", "reason": "not a public address (private, loopback, link-local or reserved)" }
+    ],
+    "attack_techniques": ["T1110.001"],
+    "tlp": "TLP:AMBER",
+    "identity": "Example SOC",
+    "objects": 8,
+    "bytes": 4756,
+    "sha256": "9b1e...",
+    "note": "The file is the bundle: nothing was sent anywhere. It holds the indicators as given, marked TLP:AMBER; share it only as that marking allows. Dropped values are not in the file."
+  }
+}
+```
 
 ## check_ioc_reputation
 

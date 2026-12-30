@@ -170,9 +170,10 @@ on every replica.
 Two scopes exist: `wazuh:read` and `wazuh:write`. Enforcement is in `handle_tools_call`
 (`server.py`):
 
-- `WRITE_SCOPE_TOOLS` lists the 14 state-changing active-response tools and two tools that only
+- `WRITE_SCOPE_TOOLS` lists the 14 state-changing active-response tools and three tools that only
   write a file to an operator-configured directory on the server (`save_sigma_rule`,
-  `export_wazuh_alerts`). The 14: `wazuh_block_ip`,
+  `export_wazuh_alerts`, `export_stix_indicators`), and `record_triage_verdict`, which appends to the server's triage
+  index. The 14: `wazuh_block_ip`,
   `wazuh_isolate_host`, `wazuh_kill_process`, `wazuh_disable_user`, `wazuh_quarantine_file`,
   `wazuh_active_response`, `wazuh_firewall_drop`, `wazuh_host_deny`, `wazuh_restart`,
   `wazuh_unisolate_host`, `wazuh_enable_user`, `wazuh_restore_file`, `wazuh_firewall_allow`,
@@ -370,6 +371,13 @@ It needs write access only if you enable 5.x active-response requests: the `inde
 on the one stream named in `WAZUH_AR_REQUEST_STREAM`, nothing else. That account can then queue
 any response a monitor on the stream runs, so give it to the server only together with `wazuh:write`
 scoping and the confirmation gate.
+
+With `WAZUH_TRIAGE_STORE=indexer` it also needs `read`, `index` and `create_index` on the triage
+index (`wazuh-mcp-triage`), on no other, and the cluster permission `indices:data/write/bulk`. The server writes there with `_create` only, so a
+record is added and never replaced; it has no code path that updates or deletes one. Anyone with
+write access to that index at the Indexer can forge or alter records, so what
+`get_triage_history` reads is validated and returned as data. See
+[Triage verdicts](../api/triage.md).
 
 ## Container and deployment hardening
 
